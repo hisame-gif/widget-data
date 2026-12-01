@@ -259,6 +259,20 @@ function buildMedium(data) {
     up.font = Font.systemFont(10);
     up.textColor = SOFT;
   }
+  const resets = data.resets || [
+    { name: "甚太", label: "日曜 1:52" },
+    { name: "むーすけ", label: "火曜 15:49" },
+    { name: "ぽて", label: "土曜 11:44" },
+  ];
+  col.addSpacer(6);
+  const rt = col.addText("使用量リセット");
+  rt.font = Font.boldSystemFont(11);
+  rt.textColor = SOFT;
+  for (const r of resets) {
+    const line = col.addText(`${r.name} ${r.label}`);
+    line.font = Font.systemFont(11);
+    line.textColor = WHITE;
+  }
 
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
   return w;
