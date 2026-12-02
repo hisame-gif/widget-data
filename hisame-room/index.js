@@ -42,7 +42,7 @@ const LOGIN_FAIL_MAX = 10;             // 窓内の失敗上限
 // 正本は public/ 側のファイル。public/ を編集したら、この埋め込みも同じ内容に
 // 更新すること（方法B＝ダッシュボードへ index.js 単体を貼る方式では、
 // Assets が無いため /style.css と /app.js はこのコピーから返す）。
-const STYLE_CSS = "/* ひさめの小部屋・本番版 スタイル（骨組み）\n   世界観: 夜の部屋・月・星・黒猫・緑髪ひさめ（Muse試作版から継承）\n   TODO(design): 本番ではトップ絵イラストを差し込み、色味を最終調整する */\n\n:root {\n  --night-1: #101528;\n  --night-2: #1b2340;\n  --card: #232c4d;\n  --ink: #eef1ff;\n  --ink-dim: #aab4d8;\n  --accent: #7fe3b1;      /* ひさめの緑髪イメージ */\n  --accent-2: #ffd9e8;    /* 差し色の淡ピンク（2Pカラー） */\n  --heart: #ff6b9d;\n  --border: #39436e;\n}\n\n* { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  font-family: \"Hiragino Maru Gothic ProN\", \"Hiragino Sans\", \"Noto Sans JP\", sans-serif;\n  color: var(--ink);\n  background: linear-gradient(180deg, var(--night-1), var(--night-2) 60%, var(--night-1));\n  min-height: 100vh;\n}\n\n/* 星空（簡易版: 複数の点グラデーション。TODO: 瞬きアニメーションを試作版並みに） */\n.stars {\n  position: fixed;\n  inset: 0;\n  pointer-events: none;\n  background-image:\n    radial-gradient(2px 2px at 20% 15%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 70% 10%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 45% 30%, #cfe4ff 50%, transparent 51%),\n    radial-gradient(2px 2px at 85% 35%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 10% 45%, #ffe9f3 50%, transparent 51%);\n  opacity: 0.8;\n}\n\n.hero {\n  position: relative;\n  text-align: center;\n  padding: 3rem 1rem 1.5rem;\n}\n.hero h1 { margin: 0.5rem 0; font-size: 1.9rem; letter-spacing: 0.08em; }\n.hero h1 a { color: var(--ink); text-decoration: none; }\n.hero .profile { color: var(--ink-dim); }\n\n/* 月（SVGではなくCSSの三日月で仮置き。TODO: イラストに差し替え） */\n.moon {\n  width: 72px; height: 72px;\n  margin: 0 auto;\n  border-radius: 50%;\n  box-shadow: 18px 8px 0 0 #ffeeb8;\n  transform: rotate(-20deg);\n}\n\nmain { max-width: 960px; margin: 0 auto; padding: 0 1rem 3rem; position: relative; }\n\n/* コーデカード一覧 */\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));\n  gap: 1.2rem;\n}\n.card {\n  background: var(--card);\n  border: 1px solid var(--border);\n  border-radius: 16px;\n  padding: 0.9rem;\n}\n.card img { width: 100%; border-radius: 10px; display: block; }\n.card h2 { font-size: 1.05rem; margin: 0.7rem 0 0.3rem; }\n.comment { color: var(--ink-dim); white-space: pre-wrap; }\n\n/* 詳細 */\n.detail img { width: 100%; border-radius: 16px; }\n.detail .date { color: var(--ink-dim); }\n\n/* いいね（応援ポチポチ） */\n.clap { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }\n.clap-btn {\n  position: relative;\n  font-size: 1.3rem;\n  line-height: 1;\n  color: var(--heart);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.45rem 0.8rem;\n  cursor: pointer;\n}\n.clap-btn:active { transform: scale(1.12); }\n.clap-btn:disabled { opacity: 0.5; cursor: default; }\n.clap-count { font-weight: 700; }\n.clap-thanks { color: var(--accent); font-size: 0.9rem; }\n\n/* 飛ぶハート */\n.heart-fly {\n  position: absolute;\n  left: 50%; top: -6px;\n  color: var(--heart);\n  pointer-events: none;\n  animation: heart-up 0.9s ease-out forwards;\n}\n@keyframes heart-up {\n  0%   { transform: translate(-50%, 0) scale(0.7); opacity: 0; }\n  15%  { opacity: 1; }\n  100% { transform: translate(calc(-50% + var(--drift, 0px)), -56px) scale(1.15); opacity: 0; }\n}\n\n/* 管理ページ */\n.admin { max-width: 560px; margin: 0 auto; }\n.admin form { display: grid; gap: 0.8rem; margin: 1rem 0 2rem; }\n.admin input[type=\"text\"],\n.admin input[type=\"password\"],\n.admin textarea {\n  width: 100%;\n  padding: 0.55rem;\n  border-radius: 8px;\n  border: 1px solid var(--border);\n  background: #171e38;\n  color: var(--ink);\n}\n.admin button {\n  padding: 0.55rem 1rem;\n  border-radius: 999px;\n  border: 1px solid var(--border);\n  background: var(--accent);\n  color: #0d1526;\n  font-weight: 700;\n  cursor: pointer;\n}\n.error { color: #ff9db4; }\n\nfooter { text-align: center; color: var(--ink-dim); padding: 2rem 1rem; }\nfooter a { color: var(--accent); margin: 0 0.6rem; }\n";
+const STYLE_CSS = "/* ひさめの小部屋・本番版 スタイル（骨組み）\n   世界観: 夜の部屋・月・星・黒猫・緑髪ひさめ（Muse試作版から継承）\n   TODO(design): 本番ではトップ絵イラストを差し込み、色味を最終調整する */\n\n:root {\n  --night-1: #101528;\n  --night-2: #1b2340;\n  --card: #232c4d;\n  --ink: #eef1ff;\n  --ink-dim: #aab4d8;\n  --accent: #7fe3b1;      /* ひさめの緑髪イメージ */\n  --accent-2: #ffd9e8;    /* 差し色の淡ピンク（2Pカラー） */\n  --heart: #ff6b9d;\n  --border: #39436e;\n}\n\n* { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  font-family: \"Hiragino Maru Gothic ProN\", \"Hiragino Sans\", \"Noto Sans JP\", sans-serif;\n  color: var(--ink);\n  background: linear-gradient(180deg, var(--night-1), var(--night-2) 60%, var(--night-1));\n  min-height: 100vh;\n}\n\n/* 星空（簡易版: 複数の点グラデーション。TODO: 瞬きアニメーションを試作版並みに） */\n.stars {\n  position: fixed;\n  inset: 0;\n  pointer-events: none;\n  background-image:\n    radial-gradient(2px 2px at 20% 15%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 70% 10%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 45% 30%, #cfe4ff 50%, transparent 51%),\n    radial-gradient(2px 2px at 85% 35%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 10% 45%, #ffe9f3 50%, transparent 51%);\n  opacity: 0.8;\n}\n\n.hero {\n  position: relative;\n  text-align: center;\n  padding: 3rem 1rem 1.5rem;\n}\n.hero h1 { margin: 0.5rem 0; font-size: 1.9rem; letter-spacing: 0.08em; }\n.hero h1 a { color: var(--ink); text-decoration: none; }\n.hero .profile { color: var(--ink-dim); }\n\n/* 月（SVGではなくCSSの三日月で仮置き。TODO: イラストに差し替え） */\n.moon {\n  width: 72px; height: 72px;\n  margin: 0 auto;\n  border-radius: 50%;\n  box-shadow: 18px 8px 0 0 #ffeeb8;\n  transform: rotate(-20deg);\n}\n\nmain { max-width: 960px; margin: 0 auto; padding: 0 1rem 3rem; position: relative; }\n\n/* コーデカード一覧 */\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));\n  gap: 1.2rem;\n}\n.card {\n  background: var(--card);\n  border: 1px solid var(--border);\n  border-radius: 16px;\n  padding: 0.9rem;\n}\n.card img { width: 100%; border-radius: 10px; display: block; }\n.card h2 { font-size: 1.05rem; margin: 0.7rem 0 0.3rem; }\n.comment { color: var(--ink-dim); white-space: pre-wrap; }\n\n/* 詳細 */\n.detail img { width: 100%; border-radius: 16px; }\n.detail .date { color: var(--ink-dim); }\n\n/* いいね（応援ポチポチ） */\n.clap { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }\n.clap-btn {\n  position: relative;\n  font-size: 1.3rem;\n  line-height: 1;\n  color: var(--heart);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.45rem 0.8rem;\n  cursor: pointer;\n}\n.clap-btn:active { transform: scale(1.12); }\n.clap-btn:disabled { opacity: 0.5; cursor: default; }\n.clap-count { font-weight: 700; }\n.clap-thanks { color: var(--accent); font-size: 0.9rem; }\n\n/* 飛ぶハート */\n.heart-fly {\n  position: absolute;\n  left: 50%; top: -6px;\n  color: var(--heart);\n  pointer-events: none;\n  animation: heart-up 0.9s ease-out forwards;\n}\n@keyframes heart-up {\n  0%   { transform: translate(-50%, 0) scale(0.7); opacity: 0; }\n  15%  { opacity: 1; }\n  100% { transform: translate(calc(-50% + var(--drift, 0px)), -56px) scale(1.15); opacity: 0; }\n}\n\n/* タグ */\n.tags { margin: 0.4rem 0 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }\n.tag-chip {\n  display: inline-block;\n  font-size: 0.78rem;\n  line-height: 1.5;\n  color: var(--accent);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.1rem 0.55rem;\n  text-decoration: none;\n}\na.tag-chip:hover { border-color: var(--accent); }\n.tag-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.2rem; }\n.tag-filter { margin-bottom: 1rem; }\n.tag-filter h2 { font-size: 1.15rem; margin: 0 0 0.3rem; }\n.tag-filter a { color: var(--accent); }\n.detail .tags { margin-bottom: 0.6rem; }\n\n/* 管理ページ */\n.admin { max-width: 560px; margin: 0 auto; }\n.admin li { margin-bottom: 0.7rem; }\n.admin .post-actions {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 0.4rem;\n  align-items: center;\n  margin-left: 0.4rem;\n}\n.admin .post-actions form { display: inline; margin: 0; }\n.admin .post-actions button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }\n.admin .post-actions a { color: var(--accent); }\n.admin .tags { display: inline-flex; margin: 0 0 0 0.3rem; color: var(--ink-dim); font-size: 0.85rem; }\n.admin img { max-width: 100%; border-radius: 10px; display: block; }\n.admin form { display: grid; gap: 0.8rem; margin: 1rem 0 2rem; }\n.admin input[type=\"text\"],\n.admin input[type=\"password\"],\n.admin textarea {\n  width: 100%;\n  padding: 0.55rem;\n  border-radius: 8px;\n  border: 1px solid var(--border);\n  background: #171e38;\n  color: var(--ink);\n}\n.admin button {\n  padding: 0.55rem 1rem;\n  border-radius: 999px;\n  border: 1px solid var(--border);\n  background: var(--accent);\n  color: #0d1526;\n  font-weight: 700;\n  cursor: pointer;\n}\n.error { color: #ff9db4; }\n\nfooter { text-align: center; color: var(--ink-dim); padding: 2rem 1rem; }\nfooter a { color: var(--accent); margin: 0 0.6rem; }\n";
 const APP_JS = "// ひさめの小部屋・本番版 ブラウザ側JS（骨組み）\n// 役割: いいね（応援ポチポチ）の「即時表示＋ハートアニメーション＋バッチ送信」\n// 仕様の正本は DESIGN.md §5。\n//\n// ポイント:\n// - 押した瞬間に表示を+1し、ハートを飛ばす（サーバー応答を待たない）\n// - 未送信分は pending に貯め、止まってから約3秒／最大でも約5秒ごとにまとめて送る\n// - 1回の送信は最大20（サーバー側 CLAP_BATCH_MAX と合わせる）\n// - ページを離れる時も keepalive で送り切る努力をする\n// - サーバーが capped を返したら打ち止め表示に切り替える\n\nconst FLUSH_DELAY_MS = 3000;   // 最後の押下からこの時間で送信\nconst FLUSH_MAX_WAIT_MS = 5000; // 押し続けていてもこの間隔では送信\nconst BATCH_MAX = 20;\nconst HEART_BURST_LIMIT = 10;  // アニメーションの間引き（短時間に作るハートの上限）\n\nfunction initClap(root) {\n  const postId = Number(root.dataset.postId);\n  const btn = root.querySelector(\"[data-clap-btn]\");\n  const countEl = root.querySelector(\"[data-clap-count]\");\n  const thanksEl = root.querySelector(\"[data-clap-thanks]\");\n  if (!btn || !countEl) return;\n\n  let display = Number(countEl.textContent) || 0;\n  let pending = 0;        // 未送信の増分\n  let sending = false;\n  let capped = false;\n  let firstPendingAt = 0;\n  let timer = null;\n  let heartsInWindow = 0;\n\n  function render() {\n    countEl.textContent = String(display);\n  }\n\n  function spawnHeart() {\n    // ハート生成の間引き（DESIGN.md §6）\n    if (heartsInWindow >= HEART_BURST_LIMIT) return;\n    heartsInWindow += 1;\n    setTimeout(() => { heartsInWindow = Math.max(0, heartsInWindow - 1); }, 800);\n\n    const heart = document.createElement(\"span\");\n    heart.className = \"heart-fly\";\n    heart.textContent = \"♥\";\n    heart.style.setProperty(\"--drift\", `${(Math.random() * 2 - 1) * 30}px`);\n    btn.appendChild(heart);\n    heart.addEventListener(\"animationend\", () => heart.remove());\n  }\n\n  function scheduleFlush() {\n    if (timer) return;\n    const wait = Math.max(\n      0,\n      Math.min(FLUSH_DELAY_MS, FLUSH_MAX_WAIT_MS - (Date.now() - firstPendingAt))\n    );\n    timer = setTimeout(flush, wait);\n  }\n\n  async function flush(useBeacon = false) {\n    if (timer) { clearTimeout(timer); timer = null; }\n    if (sending || pending <= 0 || capped) return;\n    const sendCount = Math.min(pending, BATCH_MAX);\n    pending -= sendCount;\n    sending = true;\n    try {\n      const res = await fetch(\"/api/clap\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ postId, count: sendCount }),\n        keepalive: useBeacon, // pagehide時も届ける\n      });\n      const data = await res.json().catch(() => null);\n      if (data && data.ok) {\n        // 他人の押下分も含むサーバーの総数に、まだ未送信の自分の分を足して表示する\n        display = data.total + pending;\n        render();\n        if (data.capped) {\n          capped = true;\n          pending = 0;\n          if (thanksEl) thanksEl.hidden = false;\n          btn.disabled = true;\n        }\n      } else {\n        // 失敗したら送った分を pending に戻す（次の機会に再送）\n        pending += sendCount;\n        if (data && data.error === \"rate_limited\") {\n          // TODO: レート制限時は少し長めに待ってから再送する\n        }\n      }\n    } catch {\n      pending += sendCount; // オフライン等。次回フラッシュで再送\n    } finally {\n      sending = false;\n      if (pending > 0 && !capped) {\n        firstPendingAt = Date.now();\n        scheduleFlush();\n      }\n    }\n  }\n\n  btn.addEventListener(\"click\", () => {\n    if (capped) return;\n    display += 1;\n    render();\n    spawnHeart();\n    if (pending === 0) firstPendingAt = Date.now();\n    pending += 1;\n    scheduleFlush();\n  });\n\n  document.addEventListener(\"visibilitychange\", () => {\n    if (document.visibilityState === \"hidden\") flush(true);\n  });\n  window.addEventListener(\"pagehide\", () => flush(true));\n}\n\ndocument.querySelectorAll(\"[data-clap-root]\").forEach(initClap);\n";
 
 export default {
@@ -72,7 +72,7 @@ export default {
       }
 
       if (path === "/" && request.method === "GET") {
-        return await handleHome(env);
+        return await handleHome(env, url.searchParams.get("tag") || "");
       }
 
       const postMatch = path.match(/^\/post\/(\d+)$/);
@@ -140,17 +140,81 @@ function getClapBatchMax(env) {
 
 /* ============================== 公開ページ ============================== */
 
-async function handleHome(env) {
-  const { results } = await env.DB.prepare(
-    `SELECT p.id, p.title, p.comment, p.thumb_key, p.created_at,
+/* ============================== タグ ============================== */
+// 保存形式: posts.tags に「空白区切りで正規化した文字列」で持つ（例: "中華 ゆるダボ ピンク"）。
+// 入力はカンマ（半角 , ／全角 、，）と空白で分解し、先頭の # 除去・前後空白除去・
+// 重複除去・空除去を行い、各タグ最大20文字／全体で最大5個に丸める。
+// ※ posts.tags 列は migration-2026-12-03-tags.sql の適用が前提。
+
+const TAG_MAX_COUNT = 5;
+const TAG_MAX_LENGTH = 20;
+
+function parseTags(raw) {
+  const parts = String(raw ?? "").split(/[\s,、，]+/u);
+  const seen = new Set();
+  const tags = [];
+  for (let part of parts) {
+    part = part.trim().replace(/^#+/u, "").trim();
+    if (!part) continue;
+    if (part.length > TAG_MAX_LENGTH) part = part.slice(0, TAG_MAX_LENGTH);
+    if (seen.has(part)) continue;
+    seen.add(part);
+    tags.push(part);
+    if (tags.length >= TAG_MAX_COUNT) break;
+  }
+  return tags;
+}
+
+// 入力文字列 → 保存形式（空白区切り）への正規化
+function normalizeTags(raw) {
+  return parseTags(raw).join(" ");
+}
+
+// 保存形式 → タグ配列
+function splitTags(stored) {
+  return String(stored ?? "").split(" ").filter(Boolean);
+}
+
+// 絞り込み指定（クエリパラメータ）の正規化：単一タグとして整える
+function normalizeTagParam(raw) {
+  const t = String(raw ?? "").trim().replace(/^#+/u, "").trim();
+  return t.slice(0, TAG_MAX_LENGTH);
+}
+
+// LIKE パターン内の % _ \ をエスケープする（ESCAPE '\' と対で使う）
+function escapeLikePattern(s) {
+  return s.replace(/[\\%_]/g, (c) => "\\" + c);
+}
+
+async function handleHome(env, rawTag = "") {
+  const tag = normalizeTagParam(rawTag);
+  let sql = `SELECT p.id, p.title, p.comment, p.tags, p.thumb_key, p.created_at,
             COALESCE(c.total, 0) AS claps
        FROM posts p
        LEFT JOIN claps c ON c.post_id = p.id
-      WHERE p.is_published = 1
-      ORDER BY p.created_at DESC
-      LIMIT 60`
+      WHERE p.is_published = 1`;
+  const binds = [];
+  if (tag) {
+    // 空白区切り保存なので、前後に空白を足した文字列へ「空白+タグ+空白」で境界一致させる。
+    // タグ自体は必ずバインド変数で渡し、LIKEの特殊文字はエスケープする（インジェクション防止）。
+    sql += ` AND (' ' || COALESCE(p.tags, '') || ' ') LIKE ? ESCAPE '\\'`;
+    binds.push(`% ${escapeLikePattern(tag)} %`);
+  }
+  sql += ` ORDER BY p.created_at DESC LIMIT 60`;
+  const stmt = env.DB.prepare(sql);
+  const { results } = await (binds.length ? stmt.bind(...binds).all() : stmt.all());
+
+  // タグ一覧は公開中投稿からのみ集める（下書きのタグは外に出さない）
+  const { results: tagRows } = await env.DB.prepare(
+    "SELECT tags FROM posts WHERE is_published = 1"
   ).all();
-  return htmlResponse(renderHome(results || []));
+  const tagSet = new Set();
+  for (const row of tagRows || []) {
+    for (const t of splitTags(row.tags)) tagSet.add(t);
+  }
+  const allTags = [...tagSet].sort();
+
+  return htmlResponse(renderHome(results || [], { tag, allTags }));
 }
 
 async function handlePostDetail(env, id) {
@@ -302,13 +366,38 @@ async function handleAdmin(request, env, subPath) {
 
   if (subPath === "/" && request.method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT id, title, is_published, created_at FROM posts ORDER BY created_at DESC LIMIT 100"
+      "SELECT id, title, comment, tags, is_published, created_at FROM posts ORDER BY created_at DESC LIMIT 100"
     ).all();
     return htmlResponse(renderAdminHome(results || []));
   }
 
   if (subPath === "/posts" && request.method === "POST") {
     return await handleAdminCreatePost(request, env);
+  }
+
+  const toggleMatch = subPath.match(/^\/posts\/(\d+)\/toggle$/);
+  if (toggleMatch && request.method === "POST") {
+    // 下書き⇔公開の切り替え（is_published を反転し、updated_at を更新）
+    const id = Number(toggleMatch[1]);
+    await env.DB.prepare(
+      `UPDATE posts
+          SET is_published = CASE WHEN is_published = 1 THEN 0 ELSE 1 END,
+              updated_at = ?
+        WHERE id = ?`
+    ).bind(new Date().toISOString(), id).run();
+    return new Response(null, { status: 303, headers: { Location: "/" + getAdminPath(env) + "/" } });
+  }
+
+  const editMatch = subPath.match(/^\/posts\/(\d+)\/edit$/);
+  if (editMatch && request.method === "GET") {
+    const post = await env.DB.prepare(
+      "SELECT * FROM posts WHERE id = ?"
+    ).bind(Number(editMatch[1])).first();
+    if (!post) return notFound();
+    return htmlResponse(renderAdminEdit(post));
+  }
+  if (editMatch && request.method === "POST") {
+    return await handleAdminUpdatePost(request, env, Number(editMatch[1]));
   }
 
   const delMatch = subPath.match(/^\/posts\/(\d+)\/delete$/);
@@ -402,6 +491,7 @@ async function handleAdminCreatePost(request, env) {
   const title = String(form.get("title") || "").slice(0, 60);
   const comment = String(form.get("comment") || "").slice(0, 200);
   const isPublished = form.get("draft") ? 0 : 1;
+  const tags = normalizeTags(form.get("tags"));
   const file = form.get("image");
 
   // 入力検証（SECURITY-NOTES 15）: 種類とサイズをサーバー側で必ず確認する
@@ -418,9 +508,9 @@ async function handleAdminCreatePost(request, env) {
   const now = new Date().toISOString();
   // 先に posts 行を作ってIDを確定し、そのIDでR2キーを決める
   const inserted = await env.DB.prepare(
-    `INSERT INTO posts (title, comment, image_key, thumb_key, is_published, created_at, updated_at)
-     VALUES (?, ?, '', '', ?, ?, ?)`
-  ).bind(title, comment, isPublished, now, now).run();
+    `INSERT INTO posts (title, comment, tags, image_key, thumb_key, is_published, created_at, updated_at)
+     VALUES (?, ?, ?, '', '', ?, ?, ?)`
+  ).bind(title, comment, tags, isPublished, now, now).run();
   const postId = inserted.meta.last_row_id;
 
   const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
@@ -438,6 +528,26 @@ async function handleAdminCreatePost(request, env) {
   await env.DB.prepare(
     "UPDATE posts SET image_key = ?, thumb_key = ? WHERE id = ?"
   ).bind(mainKey, thumbKey, postId).run();
+
+  return new Response(null, { status: 303, headers: { Location: "/" + getAdminPath(env) + "/" } });
+}
+
+// 簡易編集の保存（画像の差し替えは対象外。タイトル・一言・タグ・公開状態のみ）
+async function handleAdminUpdatePost(request, env, id) {
+  const post = await env.DB.prepare(
+    "SELECT id FROM posts WHERE id = ?"
+  ).bind(id).first();
+  if (!post) return notFound();
+
+  const form = await request.formData();
+  const title = String(form.get("title") || "").slice(0, 60);
+  const comment = String(form.get("comment") || "").slice(0, 200);
+  const tags = normalizeTags(form.get("tags"));
+  const isPublished = form.get("draft") ? 0 : 1;
+
+  await env.DB.prepare(
+    "UPDATE posts SET title = ?, comment = ?, tags = ?, is_published = ?, updated_at = ? WHERE id = ?"
+  ).bind(title, comment, tags, isPublished, new Date().toISOString(), id).run();
 
   return new Response(null, { status: 303, headers: { Location: "/" + getAdminPath(env) + "/" } });
 }
@@ -535,7 +645,17 @@ function clapButtonHtml(post) {
   </div>`;
 }
 
-function renderHome(posts) {
+function tagChipsHtml(storedTags) {
+  const tags = splitTags(storedTags);
+  if (!tags.length) return "";
+  const chips = tags.map((t) =>
+    `<a class="tag-chip" href="/?tag=${encodeURIComponent(t)}">#${escapeHtml(t)}</a>`).join(" ");
+  return `<p class="tags">${chips}</p>`;
+}
+
+function renderHome(posts, opts = {}) {
+  const tag = opts.tag || "";
+  const allTags = opts.allTags || [];
   const cards = posts.map((p) => `
     <article class="card">
       <a href="/post/${p.id}">
@@ -543,10 +663,23 @@ function renderHome(posts) {
       </a>
       <h2>${escapeHtml(p.title || "（タイトルなし）")}</h2>
       <p class="comment">${escapeHtml(p.comment)}</p>
+      ${tagChipsHtml(p.tags)}
       ${clapButtonHtml(p)}
     </article>`).join("");
-  return pageShell(SITE_NAME, `
-    <section class="grid">${cards || "<p>まだ投稿がありません。</p>"}</section>`);
+  const tagNav = allTags.length ? `
+    <nav class="tag-nav" aria-label="タグ一覧">${allTags.map((t) =>
+      `<a class="tag-chip" href="/?tag=${encodeURIComponent(t)}">#${escapeHtml(t)}</a>`).join(" ")}</nav>` : "";
+  const filterHead = tag ? `
+    <div class="tag-filter">
+      <h2>タグ「${escapeHtml(tag)}」の投稿</h2>
+      <p><a href="/">絞り込みを解除</a></p>
+    </div>` : "";
+  const emptyMsg = tag
+    ? "<p>このタグの投稿はまだありません。</p>"
+    : "<p>まだ投稿がありません。</p>";
+  return pageShell(tag ? `タグ「${tag}」｜${SITE_NAME}` : SITE_NAME, `
+    ${tagNav}${filterHead}
+    <section class="grid">${cards || emptyMsg}</section>`);
 }
 
 function renderPostDetail(p) {
@@ -555,6 +688,7 @@ function renderPostDetail(p) {
       <img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.title || "コーデ")}">
       <h2>${escapeHtml(p.title || "（タイトルなし）")}</h2>
       <p class="comment">${escapeHtml(p.comment)}</p>
+      ${tagChipsHtml(p.tags)}
       <p class="date">${escapeHtml(String(p.created_at).slice(0, 10))}</p>
       ${clapButtonHtml(p)}
       <p><a href="/">← 一覧へもどる</a></p>
@@ -575,11 +709,20 @@ function renderAdminLogin(error = "") {
 }
 
 function renderAdminHome(posts, message = "") {
-  const rows = posts.map((p) =>
-    `<li>#${p.id} ${escapeHtml(p.title || "（タイトルなし）")} ${p.is_published ? "（公開）" : "（下書き）"}
-       <form method="POST" action="./posts/${p.id}/delete" onsubmit="return confirm('この投稿を削除しますか？画像も消えます。')">
-         <button type="submit">削除</button>
-       </form></li>`).join("");
+  const rows = posts.map((p) => {
+    const tagText = splitTags(p.tags).map((t) => `#${escapeHtml(t)}`).join(" ");
+    return `<li>#${p.id} ${escapeHtml(p.title || "（タイトルなし）")} ${p.is_published ? "（公開）" : "（下書き）"}
+       ${tagText ? `<span class="tags">${tagText}</span>` : ""}
+       <span class="post-actions">
+         <a href="./posts/${p.id}/edit">編集</a>
+         <form method="POST" action="./posts/${p.id}/toggle">
+           <button type="submit">${p.is_published ? "下書きに戻す" : "公開する"}</button>
+         </form>
+         <form method="POST" action="./posts/${p.id}/delete" onsubmit="return confirm('この投稿を削除しますか？画像も消えます。')">
+           <button type="submit">削除</button>
+         </form>
+       </span></li>`;
+  }).join("");
   return pageShell("管理ページ", `
     <section class="admin">
       <h2>新しいコーデを投稿</h2>
@@ -588,12 +731,31 @@ function renderAdminHome(posts, message = "") {
         <label>画像 <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required></label>
         <label>タイトル <input type="text" name="title" maxlength="60"></label>
         <label>一言 <textarea name="comment" maxlength="200" rows="3"></textarea></label>
+        <label>タグ（カンマ・空白区切り、最大5個） <input type="text" name="tags" maxlength="120" placeholder="例： 中華、ゆるダボ、ピンク"></label>
         <label><input type="checkbox" name="draft" value="1"> 下書きにする</label>
         <button type="submit">投稿する</button>
       </form>
       <h2>投稿一覧</h2>
       <ul>${rows}</ul>
       <form method="POST" action="./logout"><button type="submit">ログアウト</button></form>
+    </section>`);
+}
+
+function renderAdminEdit(post, message = "") {
+  const tagsText = splitTags(post.tags).join(", ");
+  return pageShell("投稿を編集", `
+    <section class="admin">
+      <h2>投稿 #${post.id} を編集</h2>
+      ${message ? `<p class="error">${escapeHtml(message)}</p>` : ""}
+      ${post.is_published && post.image_key ? `<p><img src="/img/${escapeHtml(post.image_key)}" alt="${escapeHtml(post.title || "コーデ")}"></p>` : ""}
+      <form method="POST" action="">
+        <label>タイトル <input type="text" name="title" maxlength="60" value="${escapeHtml(post.title || "")}"></label>
+        <label>一言 <textarea name="comment" maxlength="200" rows="3">${escapeHtml(post.comment || "")}</textarea></label>
+        <label>タグ（カンマ・空白区切り、最大5個） <input type="text" name="tags" maxlength="120" value="${escapeHtml(tagsText)}"></label>
+        <label><input type="checkbox" name="draft" value="1" ${post.is_published ? "" : "checked"}> 下書きにする</label>
+        <button type="submit">保存する</button>
+      </form>
+      <p><a href="../../">← 管理トップへもどる</a></p>
     </section>`);
 }
 
