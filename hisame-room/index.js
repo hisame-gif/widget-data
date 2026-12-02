@@ -28,6 +28,12 @@ const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const CROP_DEFAULT_X = 50;
 const CROP_DEFAULT_Y = 35;
 
+// サムネイルのズーム（拡大）指定。schema.sql の DEFAULT と一致させる。
+// 切り抜き辺は min(原画の幅, 高さ) / crop_zoom で決まる（DESIGN.md §3.7）。
+const CROP_ZOOM_DEFAULT = 1;
+const CROP_ZOOM_MIN = 1;
+const CROP_ZOOM_MAX = 3;
+
 // 簡易レート制限（ベストエフォート）: isolate内のメモリで数える。
 // Workersは複数拠点に分散するので全体の厳密な制限にはならない。実害封じは
 // 「訪問者別上限100＋バッチ上限20」が本命で、これは補助（DESIGN.md §6）。
@@ -47,8 +53,8 @@ const LOGIN_FAIL_MAX = 10;             // 窓内の失敗上限
 // 正本は public/ 側のファイル。public/ を編集したら、この埋め込みも同じ内容に
 // 更新すること（方法B＝ダッシュボードへ index.js 単体を貼る方式では、
 // Assets が無いため /style.css と /app.js はこのコピーから返す）。
-const STYLE_CSS = "/* ひさめの小部屋・本番版 スタイル（骨組み）\n   世界観: 夜の部屋・月・星・黒猫・緑髪ひさめ（Muse試作版から継承）\n   TODO(design): 本番ではトップ絵イラストを差し込み、色味を最終調整する */\n\n:root {\n  --night-1: #101528;\n  --night-2: #1b2340;\n  --card: #232c4d;\n  --ink: #eef1ff;\n  --ink-dim: #aab4d8;\n  --accent: #7fe3b1;      /* ひさめの緑髪イメージ */\n  --accent-2: #ffd9e8;    /* 差し色の淡ピンク（2Pカラー） */\n  --heart: #ff6b9d;\n  --border: #39436e;\n}\n\n* { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  font-family: \"Hiragino Maru Gothic ProN\", \"Hiragino Sans\", \"Noto Sans JP\", sans-serif;\n  color: var(--ink);\n  background: linear-gradient(180deg, var(--night-1), var(--night-2) 60%, var(--night-1));\n  min-height: 100vh;\n}\n\n/* 星空（簡易版: 複数の点グラデーション。TODO: 瞬きアニメーションを試作版並みに） */\n.stars {\n  position: fixed;\n  inset: 0;\n  pointer-events: none;\n  background-image:\n    radial-gradient(2px 2px at 20% 15%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 70% 10%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 45% 30%, #cfe4ff 50%, transparent 51%),\n    radial-gradient(2px 2px at 85% 35%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 10% 45%, #ffe9f3 50%, transparent 51%);\n  opacity: 0.8;\n}\n\n.hero {\n  position: relative;\n  text-align: center;\n  padding: 3rem 1rem 1.5rem;\n}\n.hero h1 { margin: 0.5rem 0; font-size: 1.9rem; letter-spacing: 0.08em; }\n.hero h1 a { color: var(--ink); text-decoration: none; }\n.hero .profile { color: var(--ink-dim); }\n\n/* 月（SVGではなくCSSの三日月で仮置き。TODO: イラストに差し替え） */\n.moon {\n  width: 72px; height: 72px;\n  margin: 0 auto;\n  border-radius: 50%;\n  box-shadow: 18px 8px 0 0 #ffeeb8;\n  transform: rotate(-20deg);\n}\n\nmain { max-width: 960px; margin: 0 auto; padding: 0 1rem 3rem; position: relative; }\n\n/* コーデ一覧：正方形タイルのグリッド。\n   画像は object-fit: cover で正方形に切り抜き、切り抜き位置（焦点）は\n   投稿ごとの crop_x / crop_y を object-position で当てる（詳細は全体表示のまま）。 */\n.grid {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  gap: 0.8rem;\n}\n@media (min-width: 720px) {\n  .grid { grid-template-columns: repeat(3, 1fr); }\n}\n.tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1;\n  background: var(--card);\n  border: 1px solid var(--border);\n  border-radius: 14px;\n  overflow: hidden;\n  text-decoration: none;\n}\n.tile img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n  display: block;\n}\n.tile-overlay {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  align-items: flex-end;\n  justify-content: space-between;\n  gap: 0.5rem;\n  padding: 1.8rem 0.6rem 0.55rem;\n  background: linear-gradient(transparent, rgba(5, 8, 20, 0.8));\n  color: #fff;\n}\n.tile-title {\n  font-size: 0.9rem;\n  font-weight: 700;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.tile-claps { font-size: 0.9rem; white-space: nowrap; }\n.comment { color: var(--ink-dim); white-space: pre-wrap; }\n\n/* 詳細 */\n.detail img { width: 100%; border-radius: 16px; }\n.detail .date { color: var(--ink-dim); }\n\n/* いいね（応援ポチポチ） */\n.clap { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }\n.clap-btn {\n  position: relative;\n  font-size: 1.3rem;\n  line-height: 1;\n  color: var(--heart);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.45rem 0.8rem;\n  cursor: pointer;\n}\n.clap-btn:active { transform: scale(1.12); }\n.clap-btn:disabled { opacity: 0.5; cursor: default; }\n.clap-count { font-weight: 700; }\n.clap-thanks { color: var(--accent); font-size: 0.9rem; }\n\n/* 飛ぶハート */\n.heart-fly {\n  position: absolute;\n  left: 50%; top: -6px;\n  color: var(--heart);\n  pointer-events: none;\n  animation: heart-up 0.9s ease-out forwards;\n}\n@keyframes heart-up {\n  0%   { transform: translate(-50%, 0) scale(0.7); opacity: 0; }\n  15%  { opacity: 1; }\n  100% { transform: translate(calc(-50% + var(--drift, 0px)), -56px) scale(1.15); opacity: 0; }\n}\n\n/* タグ */\n.tags { margin: 0.4rem 0 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }\n.tag-chip {\n  display: inline-block;\n  font-size: 0.78rem;\n  line-height: 1.5;\n  color: var(--accent);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.1rem 0.55rem;\n  text-decoration: none;\n}\na.tag-chip:hover { border-color: var(--accent); }\n.tag-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.2rem; }\n.tag-filter { margin-bottom: 1rem; }\n.tag-filter h2 { font-size: 1.15rem; margin: 0 0 0.3rem; }\n.tag-filter a { color: var(--accent); }\n.detail .tags { margin-bottom: 0.6rem; }\n\n/* 管理ページ */\n.admin { max-width: 560px; margin: 0 auto; }\n.admin li { margin-bottom: 0.7rem; }\n.admin .post-actions {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 0.4rem;\n  align-items: center;\n  margin-left: 0.4rem;\n}\n.admin .post-actions form { display: inline; margin: 0; }\n.admin .post-actions button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }\n.admin .post-actions a { color: var(--accent); }\n.admin .tags { display: inline-flex; margin: 0 0 0 0.3rem; color: var(--ink-dim); font-size: 0.85rem; }\n.admin img { max-width: 100%; border-radius: 10px; display: block; }\n.admin form { display: grid; gap: 0.8rem; margin: 1rem 0 2rem; }\n.admin input[type=\"text\"],\n.admin input[type=\"password\"],\n.admin textarea {\n  width: 100%;\n  padding: 0.55rem;\n  border-radius: 8px;\n  border: 1px solid var(--border);\n  background: #171e38;\n  color: var(--ink);\n}\n.admin button {\n  padding: 0.55rem 1rem;\n  border-radius: 999px;\n  border: 1px solid var(--border);\n  background: var(--accent);\n  color: #0d1526;\n  font-weight: 700;\n  cursor: pointer;\n}\n.error { color: #ff9db4; }\n\n/* サムネイル焦点（トリミング位置）の指定UI（管理ページの作成・編集フォーム） */\n.focus-picker { display: grid; gap: 0.6rem; justify-items: start; }\n.focus-note { color: var(--ink-dim); font-size: 0.85rem; margin: 0; }\n.focus-source {\n  position: relative;\n  display: block;\n  max-width: 100%;\n  border-radius: 10px;\n  overflow: hidden;\n  cursor: crosshair;\n}\n.focus-source img { width: 100%; display: block; }\n.focus-marker {\n  position: absolute;\n  width: 24px;\n  height: 24px;\n  border: 2px solid #fff;\n  border-radius: 50%;\n  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);\n  transform: translate(-50%, -50%);\n  pointer-events: none;\n}\n.focus-preview-label { color: var(--ink-dim); font-size: 0.85rem; margin: 0; }\n.focus-preview {\n  width: 140px;\n  height: 140px;\n  border: 1px solid var(--border);\n  border-radius: 12px;\n  overflow: hidden;\n}\n.focus-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }\n\nfooter { text-align: center; color: var(--ink-dim); padding: 2rem 1rem; }\nfooter a { color: var(--accent); margin: 0 0.6rem; }\n";
-const APP_JS = "// ひさめの小部屋・本番版 ブラウザ側JS（骨組み）\n// 役割: いいね（応援ポチポチ）の「即時表示＋ハートアニメーション＋バッチ送信」\n// 仕様の正本は DESIGN.md §5。\n//\n// ポイント:\n// - 押した瞬間に表示を+1し、ハートを飛ばす（サーバー応答を待たない）\n// - 未送信分は pending に貯め、止まってから約3秒／最大でも約5秒ごとにまとめて送る\n// - 1回の送信は最大20（サーバー側 CLAP_BATCH_MAX と合わせる）\n// - ページを離れる時も keepalive で送り切る努力をする\n// - サーバーが capped を返したら打ち止め表示に切り替える\n\nconst FLUSH_DELAY_MS = 3000;   // 最後の押下からこの時間で送信\nconst FLUSH_MAX_WAIT_MS = 5000; // 押し続けていてもこの間隔では送信\nconst BATCH_MAX = 20;\nconst HEART_BURST_LIMIT = 10;  // アニメーションの間引き（短時間に作るハートの上限）\n\nfunction initClap(root) {\n  const postId = Number(root.dataset.postId);\n  const btn = root.querySelector(\"[data-clap-btn]\");\n  const countEl = root.querySelector(\"[data-clap-count]\");\n  const thanksEl = root.querySelector(\"[data-clap-thanks]\");\n  if (!btn || !countEl) return;\n\n  let display = Number(countEl.textContent) || 0;\n  let pending = 0;        // 未送信の増分\n  let sending = false;\n  let capped = false;\n  let firstPendingAt = 0;\n  let timer = null;\n  let heartsInWindow = 0;\n\n  function render() {\n    countEl.textContent = String(display);\n  }\n\n  function spawnHeart() {\n    // ハート生成の間引き（DESIGN.md §6）\n    if (heartsInWindow >= HEART_BURST_LIMIT) return;\n    heartsInWindow += 1;\n    setTimeout(() => { heartsInWindow = Math.max(0, heartsInWindow - 1); }, 800);\n\n    const heart = document.createElement(\"span\");\n    heart.className = \"heart-fly\";\n    heart.textContent = \"♥\";\n    heart.style.setProperty(\"--drift\", `${(Math.random() * 2 - 1) * 30}px`);\n    btn.appendChild(heart);\n    heart.addEventListener(\"animationend\", () => heart.remove());\n  }\n\n  function scheduleFlush() {\n    if (timer) return;\n    const wait = Math.max(\n      0,\n      Math.min(FLUSH_DELAY_MS, FLUSH_MAX_WAIT_MS - (Date.now() - firstPendingAt))\n    );\n    timer = setTimeout(flush, wait);\n  }\n\n  async function flush(useBeacon = false) {\n    if (timer) { clearTimeout(timer); timer = null; }\n    if (sending || pending <= 0 || capped) return;\n    const sendCount = Math.min(pending, BATCH_MAX);\n    pending -= sendCount;\n    sending = true;\n    try {\n      const res = await fetch(\"/api/clap\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ postId, count: sendCount }),\n        keepalive: useBeacon, // pagehide時も届ける\n      });\n      const data = await res.json().catch(() => null);\n      if (data && data.ok) {\n        // 他人の押下分も含むサーバーの総数に、まだ未送信の自分の分を足して表示する\n        display = data.total + pending;\n        render();\n        if (data.capped) {\n          capped = true;\n          pending = 0;\n          if (thanksEl) thanksEl.hidden = false;\n          btn.disabled = true;\n        }\n      } else {\n        // 失敗したら送った分を pending に戻す（次の機会に再送）\n        pending += sendCount;\n        if (data && data.error === \"rate_limited\") {\n          // TODO: レート制限時は少し長めに待ってから再送する\n        }\n      }\n    } catch {\n      pending += sendCount; // オフライン等。次回フラッシュで再送\n    } finally {\n      sending = false;\n      if (pending > 0 && !capped) {\n        firstPendingAt = Date.now();\n        scheduleFlush();\n      }\n    }\n  }\n\n  btn.addEventListener(\"click\", () => {\n    if (capped) return;\n    display += 1;\n    render();\n    spawnHeart();\n    if (pending === 0) firstPendingAt = Date.now();\n    pending += 1;\n    scheduleFlush();\n  });\n\n  document.addEventListener(\"visibilitychange\", () => {\n    if (document.visibilityState === \"hidden\") flush(true);\n  });\n  window.addEventListener(\"pagehide\", () => flush(true));\n}\n\ndocument.querySelectorAll(\"[data-clap-root]\").forEach(initClap);\n\n/* ============================== サムネイル焦点の指定（管理ページ専用） ============================== */\n// 投稿作成・編集フォームで、一覧タイルの正方形トリミングの中心（焦点）を指定するUI。\n// 仕様の正本は DESIGN.md §3.7。\n//\n// - プレビュー画像をタップ／クリックした位置が焦点になる\n// - 焦点は hidden input（crop_x / crop_y、0〜100・小数可）に反映し、フォーム送信でサーバーへ渡す\n// - 正方形プレビューにも object-position で即時反映し、マーカー（丸）で焦点位置を見せる\n// - 要素は管理ページにしか無いので、公開ページでは対象が空で何もしない（ガード済み）\n\nfunction initFocusPicker(root) {\n  const fileInput = root.querySelector(\"[data-focus-file]\");\n  const ui = root.querySelector(\"[data-focus-ui]\");\n  const source = root.querySelector(\"[data-focus-source]\");\n  const sourceImg = root.querySelector(\"[data-focus-source-img]\");\n  const marker = root.querySelector(\"[data-focus-marker]\");\n  const previewImg = root.querySelector(\"[data-focus-preview-img]\");\n  const xInput = root.querySelector(\"[data-crop-x]\");\n  const yInput = root.querySelector(\"[data-crop-y]\");\n  if (!ui || !source || !sourceImg || !marker || !previewImg || !xInput || !yInput) return;\n\n  function current() {\n    const x = Number.parseFloat(xInput.value);\n    const y = Number.parseFloat(yInput.value);\n    return {\n      x: Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : 50,\n      y: Number.isFinite(y) ? Math.min(100, Math.max(0, y)) : 35,\n    };\n  }\n\n  function apply() {\n    const { x, y } = current();\n    marker.style.left = `${x}%`;\n    marker.style.top = `${y}%`;\n    previewImg.style.objectPosition = `${x}% ${y}%`;\n  }\n\n  function setFocus(clientX, clientY) {\n    const rect = sourceImg.getBoundingClientRect();\n    if (!rect.width || !rect.height) return;\n    const x = Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100));\n    const y = Math.min(100, Math.max(0, ((clientY - rect.top) / rect.height) * 100));\n    xInput.value = String(Math.round(x * 10) / 10);\n    yInput.value = String(Math.round(y * 10) / 10);\n    apply();\n  }\n\n  source.addEventListener(\"click\", (ev) => setFocus(ev.clientX, ev.clientY));\n\n  if (fileInput) {\n    // 作成フォーム：ファイルを選んだら、その画像でプレビューと焦点指定を始める\n    let objectUrl = null;\n    fileInput.addEventListener(\"change\", () => {\n      const file = fileInput.files && fileInput.files[0];\n      if (!file) return;\n      if (objectUrl) URL.revokeObjectURL(objectUrl);\n      objectUrl = URL.createObjectURL(file);\n      sourceImg.src = objectUrl;\n      previewImg.src = objectUrl;\n      ui.hidden = false;\n      apply();\n    });\n  }\n\n  // 編集フォーム等、最初から画像がある場合は正方形プレビューにも同じ画像を見せる\n  if (sourceImg.getAttribute(\"src\")) {\n    if (!previewImg.getAttribute(\"src\")) previewImg.src = sourceImg.src;\n    ui.hidden = false;\n  }\n  apply();\n}\n\ndocument.querySelectorAll(\"[data-focus-picker]\").forEach(initFocusPicker);\n";
+const STYLE_CSS = "/* ひさめの小部屋・本番版 スタイル（骨組み）\n   世界観: 夜の部屋・月・星・黒猫・緑髪ひさめ（Muse試作版から継承）\n   TODO(design): 本番ではトップ絵イラストを差し込み、色味を最終調整する */\n\n:root {\n  --night-1: #101528;\n  --night-2: #1b2340;\n  --card: #232c4d;\n  --ink: #eef1ff;\n  --ink-dim: #aab4d8;\n  --accent: #7fe3b1;      /* ひさめの緑髪イメージ */\n  --accent-2: #ffd9e8;    /* 差し色の淡ピンク（2Pカラー） */\n  --heart: #ff6b9d;\n  --border: #39436e;\n}\n\n* { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  font-family: \"Hiragino Maru Gothic ProN\", \"Hiragino Sans\", \"Noto Sans JP\", sans-serif;\n  color: var(--ink);\n  background: linear-gradient(180deg, var(--night-1), var(--night-2) 60%, var(--night-1));\n  min-height: 100vh;\n}\n\n/* 星空（簡易版: 複数の点グラデーション。TODO: 瞬きアニメーションを試作版並みに） */\n.stars {\n  position: fixed;\n  inset: 0;\n  pointer-events: none;\n  background-image:\n    radial-gradient(2px 2px at 20% 15%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 70% 10%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 45% 30%, #cfe4ff 50%, transparent 51%),\n    radial-gradient(2px 2px at 85% 35%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 10% 45%, #ffe9f3 50%, transparent 51%);\n  opacity: 0.8;\n}\n\n.hero {\n  position: relative;\n  text-align: center;\n  padding: 3rem 1rem 1.5rem;\n}\n.hero h1 { margin: 0.5rem 0; font-size: 1.9rem; letter-spacing: 0.08em; }\n.hero h1 a { color: var(--ink); text-decoration: none; }\n.hero .profile { color: var(--ink-dim); }\n\n/* 月（SVGではなくCSSの三日月で仮置き。TODO: イラストに差し替え） */\n.moon {\n  width: 72px; height: 72px;\n  margin: 0 auto;\n  border-radius: 50%;\n  box-shadow: 18px 8px 0 0 #ffeeb8;\n  transform: rotate(-20deg);\n}\n\nmain { max-width: 960px; margin: 0 auto; padding: 0 1rem 3rem; position: relative; }\n\n/* コーデ一覧：正方形タイルのグリッド。\n   切り抜き位置（焦点）は投稿ごとの crop_x / crop_y で決める。\n   原画寸法（img_w / img_h）がある投稿は、crop_zoom を加味した切り抜き範囲を\n   px計算し、タイル内で画像を絶対配置して見せる（object-fit は使わない）。\n   寸法が無い投稿は object-fit: cover ＋ object-position にフォールバックする。\n   詳細は全体表示のまま。計算式の正本は DESIGN.md §3.7。 */\n.grid {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  gap: 0.8rem;\n}\n@media (min-width: 720px) {\n  .grid { grid-template-columns: repeat(3, 1fr); }\n}\n.tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1;\n  background: var(--card);\n  border: 1px solid var(--border);\n  border-radius: 14px;\n  overflow: hidden;\n  text-decoration: none;\n}\n.tile img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n  display: block;\n}\n.tile-overlay {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  align-items: flex-end;\n  justify-content: space-between;\n  gap: 0.5rem;\n  padding: 1.8rem 0.6rem 0.55rem;\n  background: linear-gradient(transparent, rgba(5, 8, 20, 0.8));\n  color: #fff;\n}\n.tile-title {\n  font-size: 0.9rem;\n  font-weight: 700;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.tile-claps { font-size: 0.9rem; white-space: nowrap; }\n.comment { color: var(--ink-dim); white-space: pre-wrap; }\n\n/* 詳細 */\n.detail img { width: 100%; border-radius: 16px; }\n.detail .date { color: var(--ink-dim); }\n\n/* いいね（応援ポチポチ） */\n.clap { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }\n.clap-btn {\n  position: relative;\n  font-size: 1.3rem;\n  line-height: 1;\n  color: var(--heart);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.45rem 0.8rem;\n  cursor: pointer;\n}\n.clap-btn:active { transform: scale(1.12); }\n.clap-btn:disabled { opacity: 0.5; cursor: default; }\n.clap-count { font-weight: 700; }\n.clap-thanks { color: var(--accent); font-size: 0.9rem; }\n\n/* 飛ぶハート */\n.heart-fly {\n  position: absolute;\n  left: 50%; top: -6px;\n  color: var(--heart);\n  pointer-events: none;\n  animation: heart-up 0.9s ease-out forwards;\n}\n@keyframes heart-up {\n  0%   { transform: translate(-50%, 0) scale(0.7); opacity: 0; }\n  15%  { opacity: 1; }\n  100% { transform: translate(calc(-50% + var(--drift, 0px)), -56px) scale(1.15); opacity: 0; }\n}\n\n/* タグ */\n.tags { margin: 0.4rem 0 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }\n.tag-chip {\n  display: inline-block;\n  font-size: 0.78rem;\n  line-height: 1.5;\n  color: var(--accent);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.1rem 0.55rem;\n  text-decoration: none;\n}\na.tag-chip:hover { border-color: var(--accent); }\n.tag-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.2rem; }\n.tag-filter { margin-bottom: 1rem; }\n.tag-filter h2 { font-size: 1.15rem; margin: 0 0 0.3rem; }\n.tag-filter a { color: var(--accent); }\n.detail .tags { margin-bottom: 0.6rem; }\n\n/* 管理ページ */\n.admin { max-width: 560px; margin: 0 auto; }\n.admin li { margin-bottom: 0.7rem; }\n.admin .post-actions {\n  display: inline-flex;\n  flex-wrap: wrap;\n  gap: 0.4rem;\n  align-items: center;\n  margin-left: 0.4rem;\n}\n.admin .post-actions form { display: inline; margin: 0; }\n.admin .post-actions button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }\n.admin .post-actions a { color: var(--accent); }\n.admin .tags { display: inline-flex; margin: 0 0 0 0.3rem; color: var(--ink-dim); font-size: 0.85rem; }\n.admin img { max-width: 100%; border-radius: 10px; display: block; }\n.admin form { display: grid; gap: 0.8rem; margin: 1rem 0 2rem; }\n.admin input[type=\"text\"],\n.admin input[type=\"password\"],\n.admin textarea {\n  width: 100%;\n  padding: 0.55rem;\n  border-radius: 8px;\n  border: 1px solid var(--border);\n  background: #171e38;\n  color: var(--ink);\n}\n.admin button {\n  padding: 0.55rem 1rem;\n  border-radius: 999px;\n  border: 1px solid var(--border);\n  background: var(--accent);\n  color: #0d1526;\n  font-weight: 700;\n  cursor: pointer;\n}\n.error { color: #ff9db4; }\n\n/* サムネイル焦点（トリミング位置）の指定UI（管理ページの作成・編集フォーム） */\n.focus-picker { display: grid; gap: 0.6rem; justify-items: start; }\n.focus-note { color: var(--ink-dim); font-size: 0.85rem; margin: 0; }\n.focus-source {\n  position: relative;\n  display: block;\n  max-width: 100%;\n  border-radius: 10px;\n  overflow: hidden;\n  cursor: crosshair;\n}\n.focus-source img { width: 100%; display: block; }\n.focus-marker {\n  position: absolute;\n  width: 24px;\n  height: 24px;\n  border: 2px solid #fff;\n  border-radius: 50%;\n  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);\n  transform: translate(-50%, -50%);\n  pointer-events: none;\n}\n.focus-preview-label { color: var(--ink-dim); font-size: 0.85rem; margin: 0; }\n.focus-preview {\n  position: relative;\n  width: 140px;\n  height: 140px;\n  border: 1px solid var(--border);\n  border-radius: 12px;\n  overflow: hidden;\n}\n.focus-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }\n/* ズーム（拡大）指定：スライダーと数値表示。プレビューの切り抜き計算は app.js 側 */\n.focus-zoom {\n  display: flex;\n  align-items: center;\n  gap: 0.6rem;\n  color: var(--ink-dim);\n  font-size: 0.9rem;\n}\n.focus-zoom input[type=\"range\"] { width: 180px; max-width: 55vw; }\n.focus-zoom-value { color: var(--ink); font-weight: 700; min-width: 3.6em; }\n\nfooter { text-align: center; color: var(--ink-dim); padding: 2rem 1rem; }\nfooter a { color: var(--accent); margin: 0 0.6rem; }\n";
+const APP_JS = "// ひさめの小部屋・本番版 ブラウザ側JS（骨組み）\n// 役割: いいね（応援ポチポチ）の「即時表示＋ハートアニメーション＋バッチ送信」\n// 仕様の正本は DESIGN.md §5。\n//\n// ポイント:\n// - 押した瞬間に表示を+1し、ハートを飛ばす（サーバー応答を待たない）\n// - 未送信分は pending に貯め、止まってから約3秒／最大でも約5秒ごとにまとめて送る\n// - 1回の送信は最大20（サーバー側 CLAP_BATCH_MAX と合わせる）\n// - ページを離れる時も keepalive で送り切る努力をする\n// - サーバーが capped を返したら打ち止め表示に切り替える\n\nconst FLUSH_DELAY_MS = 3000;   // 最後の押下からこの時間で送信\nconst FLUSH_MAX_WAIT_MS = 5000; // 押し続けていてもこの間隔では送信\nconst BATCH_MAX = 20;\nconst HEART_BURST_LIMIT = 10;  // アニメーションの間引き（短時間に作るハートの上限）\n\nfunction initClap(root) {\n  const postId = Number(root.dataset.postId);\n  const btn = root.querySelector(\"[data-clap-btn]\");\n  const countEl = root.querySelector(\"[data-clap-count]\");\n  const thanksEl = root.querySelector(\"[data-clap-thanks]\");\n  if (!btn || !countEl) return;\n\n  let display = Number(countEl.textContent) || 0;\n  let pending = 0;        // 未送信の増分\n  let sending = false;\n  let capped = false;\n  let firstPendingAt = 0;\n  let timer = null;\n  let heartsInWindow = 0;\n\n  function render() {\n    countEl.textContent = String(display);\n  }\n\n  function spawnHeart() {\n    // ハート生成の間引き（DESIGN.md §6）\n    if (heartsInWindow >= HEART_BURST_LIMIT) return;\n    heartsInWindow += 1;\n    setTimeout(() => { heartsInWindow = Math.max(0, heartsInWindow - 1); }, 800);\n\n    const heart = document.createElement(\"span\");\n    heart.className = \"heart-fly\";\n    heart.textContent = \"♥\";\n    heart.style.setProperty(\"--drift\", `${(Math.random() * 2 - 1) * 30}px`);\n    btn.appendChild(heart);\n    heart.addEventListener(\"animationend\", () => heart.remove());\n  }\n\n  function scheduleFlush() {\n    if (timer) return;\n    const wait = Math.max(\n      0,\n      Math.min(FLUSH_DELAY_MS, FLUSH_MAX_WAIT_MS - (Date.now() - firstPendingAt))\n    );\n    timer = setTimeout(flush, wait);\n  }\n\n  async function flush(useBeacon = false) {\n    if (timer) { clearTimeout(timer); timer = null; }\n    if (sending || pending <= 0 || capped) return;\n    const sendCount = Math.min(pending, BATCH_MAX);\n    pending -= sendCount;\n    sending = true;\n    try {\n      const res = await fetch(\"/api/clap\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ postId, count: sendCount }),\n        keepalive: useBeacon, // pagehide時も届ける\n      });\n      const data = await res.json().catch(() => null);\n      if (data && data.ok) {\n        // 他人の押下分も含むサーバーの総数に、まだ未送信の自分の分を足して表示する\n        display = data.total + pending;\n        render();\n        if (data.capped) {\n          capped = true;\n          pending = 0;\n          if (thanksEl) thanksEl.hidden = false;\n          btn.disabled = true;\n        }\n      } else {\n        // 失敗したら送った分を pending に戻す（次の機会に再送）\n        pending += sendCount;\n        if (data && data.error === \"rate_limited\") {\n          // TODO: レート制限時は少し長めに待ってから再送する\n        }\n      }\n    } catch {\n      pending += sendCount; // オフライン等。次回フラッシュで再送\n    } finally {\n      sending = false;\n      if (pending > 0 && !capped) {\n        firstPendingAt = Date.now();\n        scheduleFlush();\n      }\n    }\n  }\n\n  btn.addEventListener(\"click\", () => {\n    if (capped) return;\n    display += 1;\n    render();\n    spawnHeart();\n    if (pending === 0) firstPendingAt = Date.now();\n    pending += 1;\n    scheduleFlush();\n  });\n\n  document.addEventListener(\"visibilitychange\", () => {\n    if (document.visibilityState === \"hidden\") flush(true);\n  });\n  window.addEventListener(\"pagehide\", () => flush(true));\n}\n\ndocument.querySelectorAll(\"[data-clap-root]\").forEach(initClap);\n\n/* ============================== サムネイル焦点＋ズームの指定（管理ページ専用） ============================== */\n// 投稿作成・編集フォームで、一覧タイルの正方形トリミングの中心（焦点）と\n// 拡大（ズーム）を指定するUI。仕様の正本は DESIGN.md §3.7。\n//\n// - プレビュー画像をタップ／クリックした位置が焦点になる\n// - 焦点は hidden input（crop_x / crop_y、0〜100・小数可）に反映し、フォーム送信でサーバーへ渡す\n// - ズームはスライダー（1.0〜3.0、刻み0.05）で指定し、hidden input（crop_zoom）で渡す\n// - 画像の実寸（naturalWidth / naturalHeight）も hidden input（img_w / img_h）で渡す\n// - 正方形プレビューは、寸法が分かる間はサーバー側（cropGeometryOf）と同じ計算式で\n//   絶対配置して即時反映し、寸法がまだ分からない（読み込み前）間だけ\n//   従来の object-fit: cover ＋ object-position で見せる\n// - マーカー（丸）で焦点位置を見せる\n// - 要素は管理ページにしか無いので、公開ページでは対象が空で何もしない（ガード済み）\n\nfunction initFocusPicker(root) {\n  const fileInput = root.querySelector(\"[data-focus-file]\");\n  const ui = root.querySelector(\"[data-focus-ui]\");\n  const source = root.querySelector(\"[data-focus-source]\");\n  const sourceImg = root.querySelector(\"[data-focus-source-img]\");\n  const marker = root.querySelector(\"[data-focus-marker]\");\n  const previewImg = root.querySelector(\"[data-focus-preview-img]\");\n  const xInput = root.querySelector(\"[data-crop-x]\");\n  const yInput = root.querySelector(\"[data-crop-y]\");\n  const zoomInput = root.querySelector(\"[data-crop-zoom]\");\n  const zoomSlider = root.querySelector(\"[data-zoom-slider]\");\n  const zoomValue = root.querySelector(\"[data-zoom-value]\");\n  const wInput = root.querySelector(\"[data-img-w]\");\n  const hInput = root.querySelector(\"[data-img-h]\");\n  if (!ui || !source || !sourceImg || !marker || !previewImg || !xInput || !yInput) return;\n\n  function current() {\n    const x = Number.parseFloat(xInput.value);\n    const y = Number.parseFloat(yInput.value);\n    return {\n      x: Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : 50,\n      y: Number.isFinite(y) ? Math.min(100, Math.max(0, y)) : 35,\n    };\n  }\n\n  function currentZoom() {\n    const z = zoomInput ? Number.parseFloat(zoomInput.value) : NaN;\n    return Number.isFinite(z) ? Math.min(3, Math.max(1, z)) : 1;\n  }\n\n  // 画像の実寸（読み込みが終わるまでは null）\n  function dims() {\n    const w = sourceImg.naturalWidth || 0;\n    const h = sourceImg.naturalHeight || 0;\n    return w > 0 && h > 0 ? { w, h } : null;\n  }\n\n  function syncDims() {\n    const d = dims();\n    if (!d) return;\n    if (wInput) wInput.value = String(d.w);\n    if (hInput) hInput.value = String(d.h);\n  }\n\n  function pct(n) { return `${Math.round(n * 100) / 100}%`; }\n\n  function apply() {\n    const { x, y } = current();\n    marker.style.left = `${x}%`;\n    marker.style.top = `${y}%`;\n    const zoom = currentZoom();\n    if (zoomValue) zoomValue.textContent = `${zoom.toFixed(2)}×`;\n    const d = dims();\n    if (d) {\n      // サーバー側（src/index.js の cropGeometryOf）と同じ式で切り抜き範囲を計算する：\n      // 基準辺 base = min(w, h)、切り抜き辺 L = base / zoom、中心は焦点位置、\n      // 範囲が画像からはみ出さないよう x0 / y0 を丸める。\n      const L = Math.min(d.w, d.h) / zoom;\n      const cx = (x / 100) * d.w;\n      const cy = (y / 100) * d.h;\n      const x0 = Math.min(Math.max(cx - L / 2, 0), d.w - L);\n      const y0 = Math.min(Math.max(cy - L / 2, 0), d.h - L);\n      previewImg.style.position = \"absolute\";\n      previewImg.style.width = pct((d.w / L) * 100);\n      previewImg.style.height = \"auto\";\n      previewImg.style.left = pct(-(x0 / L) * 100);\n      previewImg.style.top = pct(-(y0 / L) * 100);\n      previewImg.style.objectFit = \"\";\n      previewImg.style.objectPosition = \"\";\n    } else {\n      // 寸法がまだ分からない間は従来表示（cover ＋ object-position）で見せる\n      previewImg.style.position = \"\";\n      previewImg.style.width = \"\";\n      previewImg.style.height = \"\";\n      previewImg.style.left = \"\";\n      previewImg.style.top = \"\";\n      previewImg.style.objectFit = \"cover\";\n      previewImg.style.objectPosition = `${x}% ${y}%`;\n    }\n  }\n\n  function setFocus(clientX, clientY) {\n    const rect = sourceImg.getBoundingClientRect();\n    if (!rect.width || !rect.height) return;\n    const x = Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100));\n    const y = Math.min(100, Math.max(0, ((clientY - rect.top) / rect.height) * 100));\n    xInput.value = String(Math.round(x * 10) / 10);\n    yInput.value = String(Math.round(y * 10) / 10);\n    apply();\n  }\n\n  source.addEventListener(\"click\", (ev) => setFocus(ev.clientX, ev.clientY));\n\n  if (zoomSlider && zoomInput) {\n    // 初期表示は保存済みズーム（hidden input の値）にスライダーを合わせる\n    zoomSlider.value = String(currentZoom());\n    zoomSlider.addEventListener(\"input\", () => {\n      zoomInput.value = zoomSlider.value;\n      apply();\n    });\n  }\n\n  // 画像が読み込めたら実寸を hidden input へ入れ、プレビューを絶対配置に切り替える\n  sourceImg.addEventListener(\"load\", () => { syncDims(); apply(); });\n\n  if (fileInput) {\n    // 作成フォーム：ファイルを選んだら、その画像でプレビューと焦点指定を始める\n    let objectUrl = null;\n    fileInput.addEventListener(\"change\", () => {\n      const file = fileInput.files && fileInput.files[0];\n      if (!file) return;\n      if (objectUrl) URL.revokeObjectURL(objectUrl);\n      objectUrl = URL.createObjectURL(file);\n      sourceImg.src = objectUrl;\n      previewImg.src = objectUrl;\n      ui.hidden = false;\n      apply();\n    });\n  }\n\n  // 編集フォーム等、最初から画像がある場合は正方形プレビューにも同じ画像を見せる\n  if (sourceImg.getAttribute(\"src\")) {\n    if (!previewImg.getAttribute(\"src\")) previewImg.src = sourceImg.src;\n    ui.hidden = false;\n  }\n  // 既に読み込み済み（キャッシュ等）なら load は発火しないので、ここで実寸を取り込む\n  if (sourceImg.complete) syncDims();\n  apply();\n}\n\ndocument.querySelectorAll(\"[data-focus-picker]\").forEach(initFocusPicker);\n";
 
 export default {
   async fetch(request, env, ctx) {
@@ -211,9 +217,66 @@ function cropPositionOf(post) {
   return `${x}% ${y}%`;
 }
 
+/* ============================== サムネイルのズーム（拡大）指定 ============================== */
+// 保存形式: posts.crop_zoom に 1〜3 の数値で持つ（DESIGN.md §3.7）。
+// 原画の実寸 posts.img_w / posts.img_h（px、NULL可）と組み合わせて、
+// 一覧タイルの正方形切り抜き範囲を px 計算する。
+// ※ posts.crop_zoom / img_w / img_h 列は migration-2026-12-03-zoom.sql の適用が前提。
+
+// フォーム値・DB値を安全なズーム数値に整える（1〜3 に丸め、不正値・未指定は fallback）
+function parseCropZoom(raw, fallback = CROP_ZOOM_DEFAULT) {
+  if (raw === null || raw === undefined || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(CROP_ZOOM_MAX, Math.max(CROP_ZOOM_MIN, n));
+}
+
+// 画像寸法の整形：正の整数の時だけ数値を返し、それ以外は null
+function parseImageDim(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// 切り抜き範囲の計算（DESIGN.md §3.7）:
+//   基準辺 base = min(img_w, img_h)、切り抜き辺 L = base / crop_zoom。
+//   中心は (crop_x% × img_w, crop_y% × img_h)、範囲が画像からはみ出さないよう
+//   x0 = clamp(cx - L/2, 0, img_w - L)、y0 = clamp(cy - L/2, 0, img_h - L)。
+// 寸法が無い投稿（移行前の既存投稿など）は null を返し、従来表示にフォールバックする。
+function cropGeometryOf(post) {
+  const w = parseImageDim(post && post.img_w);
+  const h = parseImageDim(post && post.img_h);
+  if (!w || !h) return null;
+  const zoom = parseCropZoom(post && post.crop_zoom, CROP_ZOOM_DEFAULT);
+  const x = parseCropValue(post && post.crop_x, CROP_DEFAULT_X);
+  const y = parseCropValue(post && post.crop_y, CROP_DEFAULT_Y);
+  const L = Math.min(w, h) / zoom;
+  const cx = (x / 100) * w;
+  const cy = (y / 100) * h;
+  const x0 = Math.min(Math.max(cx - L / 2, 0), w - L);
+  const y0 = Math.min(Math.max(cy - L / 2, 0), h - L);
+  return { w, h, zoom, L, x0, y0 };
+}
+
+// ％表記の整形（小数第2位までに丸め、末尾の 0 は数値化で自然に落とす）
+function fmtPct(n) {
+  return String(Math.round(n * 100) / 100);
+}
+
+// 一覧タイル内の img に当てる style 属性値:
+// - 寸法がある投稿: 絶対配置で切り抜き範囲ちょうどを見せる（object-fit は使わない）
+// - 寸法が無い投稿: 従来通り object-fit: cover ＋ object-position（ズームは効かない）
+function tileImgStyleOf(post) {
+  const g = cropGeometryOf(post);
+  if (!g) return `object-position: ${cropPositionOf(post)}`;
+  const width = (g.w / g.L) * 100;
+  const left = -(g.x0 / g.L) * 100;
+  const top = -(g.y0 / g.L) * 100;
+  return `position: absolute; width: ${fmtPct(width)}%; height: auto; left: ${fmtPct(left)}%; top: ${fmtPct(top)}%`;
+}
+
 async function handleHome(env, rawTag = "") {
   const tag = normalizeTagParam(rawTag);
-  let sql = `SELECT p.id, p.title, p.comment, p.tags, p.thumb_key, p.crop_x, p.crop_y, p.created_at,
+  let sql = `SELECT p.id, p.title, p.comment, p.tags, p.thumb_key, p.crop_x, p.crop_y, p.crop_zoom, p.img_w, p.img_h, p.created_at,
             COALESCE(c.total, 0) AS claps
        FROM posts p
        LEFT JOIN claps c ON c.post_id = p.id
@@ -543,6 +606,10 @@ async function handleAdminCreatePost(request, env) {
   const tags = normalizeTags(form.get("tags"));
   const cropX = parseCropValue(form.get("crop_x"), CROP_DEFAULT_X);
   const cropY = parseCropValue(form.get("crop_y"), CROP_DEFAULT_Y);
+  const cropZoom = parseCropZoom(form.get("crop_zoom"), CROP_ZOOM_DEFAULT);
+  // 画像寸法はピッカーJSが naturalWidth / naturalHeight から送る。正の整数以外は NULL。
+  const imgW = parseImageDim(form.get("img_w"));
+  const imgH = parseImageDim(form.get("img_h"));
   const file = form.get("image");
 
   // 入力検証（SECURITY-NOTES 15）: 種類とサイズをサーバー側で必ず確認する
@@ -559,9 +626,9 @@ async function handleAdminCreatePost(request, env) {
   const now = new Date().toISOString();
   // 先に posts 行を作ってIDを確定し、そのIDでR2キーを決める
   const inserted = await env.DB.prepare(
-    `INSERT INTO posts (title, comment, tags, crop_x, crop_y, image_key, thumb_key, is_published, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, '', '', ?, ?, ?)`
-  ).bind(title, comment, tags, cropX, cropY, isPublished, now, now).run();
+    `INSERT INTO posts (title, comment, tags, crop_x, crop_y, crop_zoom, img_w, img_h, image_key, thumb_key, is_published, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)`
+  ).bind(title, comment, tags, cropX, cropY, cropZoom, imgW, imgH, isPublished, now, now).run();
   const postId = inserted.meta.last_row_id;
 
   const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
@@ -586,7 +653,7 @@ async function handleAdminCreatePost(request, env) {
 // 簡易編集の保存（画像の差し替えは対象外。タイトル・一言・タグ・焦点・公開状態のみ）
 async function handleAdminUpdatePost(request, env, id) {
   const post = await env.DB.prepare(
-    "SELECT id, crop_x, crop_y FROM posts WHERE id = ?"
+    "SELECT id, crop_x, crop_y, crop_zoom, img_w, img_h FROM posts WHERE id = ?"
   ).bind(id).first();
   if (!post) return notFound();
 
@@ -597,11 +664,16 @@ async function handleAdminUpdatePost(request, env, id) {
   // 焦点が送られてこなかった場合（古いフォーム等）は、保存済みの値を維持する
   const cropX = parseCropValue(form.get("crop_x"), parseCropValue(post.crop_x, CROP_DEFAULT_X));
   const cropY = parseCropValue(form.get("crop_y"), parseCropValue(post.crop_y, CROP_DEFAULT_Y));
+  // ズームも同様に、未送信なら保存済みの値を維持する
+  const cropZoom = parseCropZoom(form.get("crop_zoom"), parseCropZoom(post.crop_zoom, CROP_ZOOM_DEFAULT));
+  // 画像寸法は正の整数が送られた時だけ差し替え、それ以外は保存済みの値を維持する
+  const imgW = parseImageDim(form.get("img_w")) ?? parseImageDim(post.img_w);
+  const imgH = parseImageDim(form.get("img_h")) ?? parseImageDim(post.img_h);
   const isPublished = form.get("draft") ? 0 : 1;
 
   await env.DB.prepare(
-    "UPDATE posts SET title = ?, comment = ?, tags = ?, crop_x = ?, crop_y = ?, is_published = ?, updated_at = ? WHERE id = ?"
-  ).bind(title, comment, tags, cropX, cropY, isPublished, new Date().toISOString(), id).run();
+    "UPDATE posts SET title = ?, comment = ?, tags = ?, crop_x = ?, crop_y = ?, crop_zoom = ?, img_w = ?, img_h = ?, is_published = ?, updated_at = ? WHERE id = ?"
+  ).bind(title, comment, tags, cropX, cropY, cropZoom, imgW, imgH, isPublished, new Date().toISOString(), id).run();
 
   return new Response(null, { status: 303, headers: { Location: "/" + getAdminPath(env) + "/" } });
 }
@@ -710,12 +782,13 @@ function tagChipsHtml(storedTags) {
 function renderHome(posts, opts = {}) {
   const tag = opts.tag || "";
   const allTags = opts.allTags || [];
-  // 一覧は正方形タイル（§3.7）：画像は object-fit: cover で切り抜き、
-  // 切り抜き位置は投稿の焦点（crop_x / crop_y）を object-position で当てる。
+  // 一覧は正方形タイル（§3.7）：切り抜き位置は投稿の焦点（crop_x / crop_y）、
+  // 広さはズーム（crop_zoom）で決まる。寸法がある投稿は絶対配置で切り抜き、
+  // 無い投稿は object-fit: cover ＋ object-position にフォールバックする。
   // タグチップと一言はタイル内には出さず、詳細ページ側に集約する。
   const tiles = posts.map((p) => `
     <a class="tile" href="/post/${p.id}">
-      <img src="/img/${escapeHtml(p.thumb_key)}" alt="${escapeHtml(p.title || "コーデ")}" style="object-position: ${cropPositionOf(p)}" loading="lazy">
+      <img src="/img/${escapeHtml(p.thumb_key)}" alt="${escapeHtml(p.title || "コーデ")}" style="${tileImgStyleOf(p)}" loading="lazy">
       <span class="tile-overlay">
         <span class="tile-title">${escapeHtml(p.title || "（タイトルなし）")}</span>
         <span class="tile-claps">♥ ${p.claps ?? 0}</span>
@@ -787,14 +860,21 @@ function renderAdminHome(posts, message = "") {
           <label>画像 <input type="file" name="image" data-focus-file accept="image/jpeg,image/png,image/webp" required></label>
           <input type="hidden" name="crop_x" data-crop-x value="${CROP_DEFAULT_X}">
           <input type="hidden" name="crop_y" data-crop-y value="${CROP_DEFAULT_Y}">
+          <input type="hidden" name="crop_zoom" data-crop-zoom value="${CROP_ZOOM_DEFAULT}">
+          <input type="hidden" name="img_w" data-img-w value="">
+          <input type="hidden" name="img_h" data-img-h value="">
           <div class="focus-picker" data-focus-ui hidden>
-            <p class="focus-note">サムネイルの中心：画像をタップ／クリックした場所が、一覧の正方形表示の中心になります。</p>
+            <p class="focus-note">サムネイルの中心：画像をタップ／クリックした場所が、一覧の正方形表示の中心になります。拡大スライダーで切り抜き範囲を狭められます。</p>
             <span class="focus-source" data-focus-source>
               <img data-focus-source-img alt="選択した画像のプレビュー">
               <span class="focus-marker" data-focus-marker></span>
             </span>
             <p class="focus-preview-label">正方形プレビュー</p>
             <div class="focus-preview"><img data-focus-preview-img alt="正方形トリミングのプレビュー"></div>
+            <div class="focus-zoom">
+              <label>拡大（ズーム） <input type="range" data-zoom-slider min="1" max="3" step="0.05" value="${CROP_ZOOM_DEFAULT}"></label>
+              <span class="focus-zoom-value" data-zoom-value>${CROP_ZOOM_DEFAULT.toFixed(2)}×</span>
+            </div>
           </div>
         </div>
         <label>タイトル <input type="text" name="title" maxlength="60"></label>
@@ -813,18 +893,26 @@ function renderAdminEdit(post, message = "") {
   const tagsText = splitTags(post.tags).join(", ");
   // プレビュー画像は管理専用ルート（../../img/... = /<ADMIN_PATH>/img/...）から出す。
   // 公開側 /img/ は公開中投稿しか返さないため、下書きの焦点指定にはこちらを使う。
+  const savedZoom = parseCropZoom(post.crop_zoom, CROP_ZOOM_DEFAULT);
   const focusPicker = post.image_key ? `
         <div data-focus-picker>
           <input type="hidden" name="crop_x" data-crop-x value="${parseCropValue(post.crop_x, CROP_DEFAULT_X)}">
           <input type="hidden" name="crop_y" data-crop-y value="${parseCropValue(post.crop_y, CROP_DEFAULT_Y)}">
+          <input type="hidden" name="crop_zoom" data-crop-zoom value="${savedZoom}">
+          <input type="hidden" name="img_w" data-img-w value="${parseImageDim(post.img_w) ?? ""}">
+          <input type="hidden" name="img_h" data-img-h value="${parseImageDim(post.img_h) ?? ""}">
           <div class="focus-picker" data-focus-ui>
-            <p class="focus-note">サムネイルの中心：画像をタップ／クリックした場所が、一覧の正方形表示の中心になります。</p>
+            <p class="focus-note">サムネイルの中心：画像をタップ／クリックした場所が、一覧の正方形表示の中心になります。拡大スライダーで切り抜き範囲を狭められます。</p>
             <span class="focus-source" data-focus-source>
               <img data-focus-source-img src="../../img/${escapeHtml(post.image_key)}" alt="${escapeHtml(post.title || "コーデ")}">
               <span class="focus-marker" data-focus-marker></span>
             </span>
             <p class="focus-preview-label">正方形プレビュー</p>
             <div class="focus-preview"><img data-focus-preview-img src="../../img/${escapeHtml(post.image_key)}" alt="正方形トリミングのプレビュー"></div>
+            <div class="focus-zoom">
+              <label>拡大（ズーム） <input type="range" data-zoom-slider min="1" max="3" step="0.05" value="${savedZoom}"></label>
+              <span class="focus-zoom-value" data-zoom-value>${savedZoom.toFixed(2)}×</span>
+            </div>
           </div>
         </div>` : "";
   return pageShell("投稿を編集", `
