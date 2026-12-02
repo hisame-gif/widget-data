@@ -1,0 +1,643 @@
+// ひさめの小部屋・本番版 Worker（骨組み）
+// - 依存ライブラリなし。素の fetch ハンドラのみで書く。
+// - 認証情報の実値はコードに書かない。env（secret / vars）から読む:
+//     env.ADMIN_PASSWORD  … secret（管理パスワード）
+//     env.SESSION_SECRET  … secret（ログインcookieの署名鍵）
+//     env.ADMIN_PATH      … vars（管理ページのパス。推測されにくい文字列）
+//     env.CLAP_CAP_PER_VISITOR / env.CLAP_BATCH_MAX … vars（数値文字列）
+//     env.DB              … D1 binding
+//     env.BUCKET          … R2 binding
+// - 未完成部分は TODO コメントで明示してある。
+// - デプロイ方法B（ダッシュボードへこのファイルを単体で貼る）対応:
+//   /style.css と /app.js は、このファイル内に埋め込んだコピー
+//   （STYLE_CSS / APP_JS 定数。public/ の内容の埋め込みコピー）から返す。
+//   wrangler運用（方法A）で Assets が同パスを配信する場合も、内容は同一。
+// - env のフォールバック方針（安全側）:
+//     ADMIN_PATH 未設定 → 管理ページ自体を無効化（404。固定の仮パスは使わない）
+//     ADMIN_PASSWORD / SESSION_SECRET 未設定 → 管理ログイン不可（fail-closed）
+//     CLAP_CAP_PER_VISITOR 未設定・不正値 → 100、CLAP_BATCH_MAX 同 → 20
+
+const VISITOR_COOKIE = "hr_visitor";
+const SESSION_COOKIE = "hr_admin";
+const SESSION_TTL_SEC = 60 * 60 * 12; // ログイン有効期限 12時間
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // アップロード上限 5MB（SECURITY-NOTES参照）
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+// 簡易レート制限（ベストエフォート）: isolate内のメモリで数える。
+// Workersは複数拠点に分散するので全体の厳密な制限にはならない。実害封じは
+// 「訪問者別上限100＋バッチ上限20」が本命で、これは補助（DESIGN.md §6）。
+const clapRateWindow = new Map(); // key: visitorId -> {count, resetAt}
+const CLAP_RATE_MAX_PER_MIN = 30; // TODO: 運用を見て調整
+
+// 管理ログインの総当たり対策（SECURITY-NOTES 13）:
+// Workersはステートレスなので、失敗記録はD1の login_attempts テーブルに残す。
+// 同一送信元（cf-connecting-ip）から直近 LOGIN_FAIL_WINDOW_SEC 秒の間に
+// LOGIN_FAIL_MAX 回失敗したら、その間はパスワード照合自体を行わない。
+// ログイン成功時はその送信元の失敗記録をリセットする。
+const LOGIN_FAIL_WINDOW_SEC = 15 * 60; // 失敗を数える窓: 15分
+const LOGIN_FAIL_MAX = 10;             // 窓内の失敗上限
+
+/* ============================== 埋め込み静的ファイル ============================== */
+// 以下2定数は public/style.css / public/app.js の内容の埋め込みコピー。
+// 正本は public/ 側のファイル。public/ を編集したら、この埋め込みも同じ内容に
+// 更新すること（方法B＝ダッシュボードへ index.js 単体を貼る方式では、
+// Assets が無いため /style.css と /app.js はこのコピーから返す）。
+const STYLE_CSS = "/* ひさめの小部屋・本番版 スタイル（骨組み）\n   世界観: 夜の部屋・月・星・黒猫・緑髪ひさめ（Muse試作版から継承）\n   TODO(design): 本番ではトップ絵イラストを差し込み、色味を最終調整する */\n\n:root {\n  --night-1: #101528;\n  --night-2: #1b2340;\n  --card: #232c4d;\n  --ink: #eef1ff;\n  --ink-dim: #aab4d8;\n  --accent: #7fe3b1;      /* ひさめの緑髪イメージ */\n  --accent-2: #ffd9e8;    /* 差し色の淡ピンク（2Pカラー） */\n  --heart: #ff6b9d;\n  --border: #39436e;\n}\n\n* { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  font-family: \"Hiragino Maru Gothic ProN\", \"Hiragino Sans\", \"Noto Sans JP\", sans-serif;\n  color: var(--ink);\n  background: linear-gradient(180deg, var(--night-1), var(--night-2) 60%, var(--night-1));\n  min-height: 100vh;\n}\n\n/* 星空（簡易版: 複数の点グラデーション。TODO: 瞬きアニメーションを試作版並みに） */\n.stars {\n  position: fixed;\n  inset: 0;\n  pointer-events: none;\n  background-image:\n    radial-gradient(2px 2px at 20% 15%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 70% 10%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 45% 30%, #cfe4ff 50%, transparent 51%),\n    radial-gradient(2px 2px at 85% 35%, #fff 50%, transparent 51%),\n    radial-gradient(1.5px 1.5px at 10% 45%, #ffe9f3 50%, transparent 51%);\n  opacity: 0.8;\n}\n\n.hero {\n  position: relative;\n  text-align: center;\n  padding: 3rem 1rem 1.5rem;\n}\n.hero h1 { margin: 0.5rem 0; font-size: 1.9rem; letter-spacing: 0.08em; }\n.hero h1 a { color: var(--ink); text-decoration: none; }\n.hero .profile { color: var(--ink-dim); }\n\n/* 月（SVGではなくCSSの三日月で仮置き。TODO: イラストに差し替え） */\n.moon {\n  width: 72px; height: 72px;\n  margin: 0 auto;\n  border-radius: 50%;\n  box-shadow: 18px 8px 0 0 #ffeeb8;\n  transform: rotate(-20deg);\n}\n\nmain { max-width: 960px; margin: 0 auto; padding: 0 1rem 3rem; position: relative; }\n\n/* コーデカード一覧 */\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));\n  gap: 1.2rem;\n}\n.card {\n  background: var(--card);\n  border: 1px solid var(--border);\n  border-radius: 16px;\n  padding: 0.9rem;\n}\n.card img { width: 100%; border-radius: 10px; display: block; }\n.card h2 { font-size: 1.05rem; margin: 0.7rem 0 0.3rem; }\n.comment { color: var(--ink-dim); white-space: pre-wrap; }\n\n/* 詳細 */\n.detail img { width: 100%; border-radius: 16px; }\n.detail .date { color: var(--ink-dim); }\n\n/* いいね（応援ポチポチ） */\n.clap { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }\n.clap-btn {\n  position: relative;\n  font-size: 1.3rem;\n  line-height: 1;\n  color: var(--heart);\n  background: #2d3760;\n  border: 1px solid var(--border);\n  border-radius: 999px;\n  padding: 0.45rem 0.8rem;\n  cursor: pointer;\n}\n.clap-btn:active { transform: scale(1.12); }\n.clap-btn:disabled { opacity: 0.5; cursor: default; }\n.clap-count { font-weight: 700; }\n.clap-thanks { color: var(--accent); font-size: 0.9rem; }\n\n/* 飛ぶハート */\n.heart-fly {\n  position: absolute;\n  left: 50%; top: -6px;\n  color: var(--heart);\n  pointer-events: none;\n  animation: heart-up 0.9s ease-out forwards;\n}\n@keyframes heart-up {\n  0%   { transform: translate(-50%, 0) scale(0.7); opacity: 0; }\n  15%  { opacity: 1; }\n  100% { transform: translate(calc(-50% + var(--drift, 0px)), -56px) scale(1.15); opacity: 0; }\n}\n\n/* 管理ページ */\n.admin { max-width: 560px; margin: 0 auto; }\n.admin form { display: grid; gap: 0.8rem; margin: 1rem 0 2rem; }\n.admin input[type=\"text\"],\n.admin input[type=\"password\"],\n.admin textarea {\n  width: 100%;\n  padding: 0.55rem;\n  border-radius: 8px;\n  border: 1px solid var(--border);\n  background: #171e38;\n  color: var(--ink);\n}\n.admin button {\n  padding: 0.55rem 1rem;\n  border-radius: 999px;\n  border: 1px solid var(--border);\n  background: var(--accent);\n  color: #0d1526;\n  font-weight: 700;\n  cursor: pointer;\n}\n.error { color: #ff9db4; }\n\nfooter { text-align: center; color: var(--ink-dim); padding: 2rem 1rem; }\nfooter a { color: var(--accent); margin: 0 0.6rem; }\n";
+const APP_JS = "// ひさめの小部屋・本番版 ブラウザ側JS（骨組み）\n// 役割: いいね（応援ポチポチ）の「即時表示＋ハートアニメーション＋バッチ送信」\n// 仕様の正本は DESIGN.md §5。\n//\n// ポイント:\n// - 押した瞬間に表示を+1し、ハートを飛ばす（サーバー応答を待たない）\n// - 未送信分は pending に貯め、止まってから約3秒／最大でも約5秒ごとにまとめて送る\n// - 1回の送信は最大20（サーバー側 CLAP_BATCH_MAX と合わせる）\n// - ページを離れる時も keepalive で送り切る努力をする\n// - サーバーが capped を返したら打ち止め表示に切り替える\n\nconst FLUSH_DELAY_MS = 3000;   // 最後の押下からこの時間で送信\nconst FLUSH_MAX_WAIT_MS = 5000; // 押し続けていてもこの間隔では送信\nconst BATCH_MAX = 20;\nconst HEART_BURST_LIMIT = 10;  // アニメーションの間引き（短時間に作るハートの上限）\n\nfunction initClap(root) {\n  const postId = Number(root.dataset.postId);\n  const btn = root.querySelector(\"[data-clap-btn]\");\n  const countEl = root.querySelector(\"[data-clap-count]\");\n  const thanksEl = root.querySelector(\"[data-clap-thanks]\");\n  if (!btn || !countEl) return;\n\n  let display = Number(countEl.textContent) || 0;\n  let pending = 0;        // 未送信の増分\n  let sending = false;\n  let capped = false;\n  let firstPendingAt = 0;\n  let timer = null;\n  let heartsInWindow = 0;\n\n  function render() {\n    countEl.textContent = String(display);\n  }\n\n  function spawnHeart() {\n    // ハート生成の間引き（DESIGN.md §6）\n    if (heartsInWindow >= HEART_BURST_LIMIT) return;\n    heartsInWindow += 1;\n    setTimeout(() => { heartsInWindow = Math.max(0, heartsInWindow - 1); }, 800);\n\n    const heart = document.createElement(\"span\");\n    heart.className = \"heart-fly\";\n    heart.textContent = \"♥\";\n    heart.style.setProperty(\"--drift\", `${(Math.random() * 2 - 1) * 30}px`);\n    btn.appendChild(heart);\n    heart.addEventListener(\"animationend\", () => heart.remove());\n  }\n\n  function scheduleFlush() {\n    if (timer) return;\n    const wait = Math.max(\n      0,\n      Math.min(FLUSH_DELAY_MS, FLUSH_MAX_WAIT_MS - (Date.now() - firstPendingAt))\n    );\n    timer = setTimeout(flush, wait);\n  }\n\n  async function flush(useBeacon = false) {\n    if (timer) { clearTimeout(timer); timer = null; }\n    if (sending || pending <= 0 || capped) return;\n    const sendCount = Math.min(pending, BATCH_MAX);\n    pending -= sendCount;\n    sending = true;\n    try {\n      const res = await fetch(\"/api/clap\", {\n        method: \"POST\",\n        headers: { \"Content-Type\": \"application/json\" },\n        body: JSON.stringify({ postId, count: sendCount }),\n        keepalive: useBeacon, // pagehide時も届ける\n      });\n      const data = await res.json().catch(() => null);\n      if (data && data.ok) {\n        // 他人の押下分も含むサーバーの総数に、まだ未送信の自分の分を足して表示する\n        display = data.total + pending;\n        render();\n        if (data.capped) {\n          capped = true;\n          pending = 0;\n          if (thanksEl) thanksEl.hidden = false;\n          btn.disabled = true;\n        }\n      } else {\n        // 失敗したら送った分を pending に戻す（次の機会に再送）\n        pending += sendCount;\n        if (data && data.error === \"rate_limited\") {\n          // TODO: レート制限時は少し長めに待ってから再送する\n        }\n      }\n    } catch {\n      pending += sendCount; // オフライン等。次回フラッシュで再送\n    } finally {\n      sending = false;\n      if (pending > 0 && !capped) {\n        firstPendingAt = Date.now();\n        scheduleFlush();\n      }\n    }\n  }\n\n  btn.addEventListener(\"click\", () => {\n    if (capped) return;\n    display += 1;\n    render();\n    spawnHeart();\n    if (pending === 0) firstPendingAt = Date.now();\n    pending += 1;\n    scheduleFlush();\n  });\n\n  document.addEventListener(\"visibilitychange\", () => {\n    if (document.visibilityState === \"hidden\") flush(true);\n  });\n  window.addEventListener(\"pagehide\", () => flush(true));\n}\n\ndocument.querySelectorAll(\"[data-clap-root]\").forEach(initClap);\n";
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    try {
+      // ---- 静的ファイル: 埋め込みコピーから返す（方法B対応。上の注意書き参照）
+      if (path === "/style.css" && request.method === "GET") {
+        return new Response(STYLE_CSS, {
+          headers: {
+            "Content-Type": "text/css; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+      if (path === "/app.js" && request.method === "GET") {
+        return new Response(APP_JS, {
+          headers: {
+            "Content-Type": "text/javascript; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+
+      if (path === "/" && request.method === "GET") {
+        return await handleHome(env);
+      }
+
+      const postMatch = path.match(/^\/post\/(\d+)$/);
+      if (postMatch && request.method === "GET") {
+        return await handlePostDetail(env, Number(postMatch[1]));
+      }
+
+      if (path.startsWith("/img/") && request.method === "GET") {
+        return await handleImage(env, path.slice("/img/".length));
+      }
+
+      if (path === "/api/clap" && request.method === "POST") {
+        return await handleClap(request, env);
+      }
+
+      // ---- 管理ページ（パス自体が秘密の一部）
+      // ADMIN_PATH 未設定なら管理ページは無効（どのパスでも404に落ちる）。
+      // 推測可能な固定の仮パスへは絶対に倒さない。
+      const adminPath = getAdminPath(env);
+      if (adminPath) {
+        const adminBase = "/" + adminPath;
+        if (path === adminBase) {
+          // 末尾スラッシュ付きに寄せて、フォームの相対actionが正しく解決されるようにする
+          return new Response(null, { status: 308, headers: { Location: adminBase + "/" } });
+        }
+        if (path.startsWith(adminBase + "/")) {
+          return await handleAdmin(request, env, path.slice(adminBase.length) || "/");
+        }
+      }
+
+      return notFound();
+    } catch (err) {
+      // エラー詳細は利用者に出さない（SECURITY-NOTES 16）。ログにも秘密情報を残さない。
+      console.log("error:", err && err.name ? err.name : "unknown");
+      return new Response("Internal Server Error", { status: 500 });
+    }
+  },
+};
+
+/* ============================== env設定（フォールバック） ============================== */
+// env が未設定・不正値でも落ちず、安全側の既定に倒すための取得関数群。
+
+// 管理パス: 未設定・空白のみなら null（＝管理ページ無効）。
+// 前後のスラッシュは取り除いて正規化する。
+function getAdminPath(env) {
+  const p = String((env && env.ADMIN_PATH) || "").trim().replace(/^\/+|\/+$/g, "");
+  return p ? p : null;
+}
+
+// 数値系vars: 正の整数として読めなければデフォルト値に倒す。
+function envPositiveInt(env, name, fallback) {
+  const n = Number(env && env[name]);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
+}
+
+// いいね上限（1コーデ・1訪問者あたり）。既定 100。
+function getClapCap(env) {
+  return envPositiveInt(env, "CLAP_CAP_PER_VISITOR", 100);
+}
+
+// いいねAPIの1リクエストあたり加算上限。既定 20。
+function getClapBatchMax(env) {
+  return envPositiveInt(env, "CLAP_BATCH_MAX", 20);
+}
+
+/* ============================== 公開ページ ============================== */
+
+async function handleHome(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.title, p.comment, p.thumb_key, p.created_at,
+            COALESCE(c.total, 0) AS claps
+       FROM posts p
+       LEFT JOIN claps c ON c.post_id = p.id
+      WHERE p.is_published = 1
+      ORDER BY p.created_at DESC
+      LIMIT 60`
+  ).all();
+  return htmlResponse(renderHome(results || []));
+}
+
+async function handlePostDetail(env, id) {
+  const post = await env.DB.prepare(
+    `SELECT p.*, COALESCE(c.total, 0) AS claps
+       FROM posts p LEFT JOIN claps c ON c.post_id = p.id
+      WHERE p.id = ? AND p.is_published = 1`
+  ).bind(id).first();
+  if (!post) return notFound();
+  return htmlResponse(renderPostDetail(post));
+}
+
+async function handleImage(env, key) {
+  // キー形式を決め打ちで検証し、任意のR2オブジェクトを読ませない
+  if (!/^posts\/\d+\/(main|thumb)\.webp$/.test(key) &&
+      !/^posts\/\d+\/(main|thumb)\.(jpg|png)$/.test(key)) {
+    return notFound();
+  }
+  // 下書き画像のプライバシー（SECURITY-NOTES 07）:
+  // そのキーが「公開中（is_published = 1）」投稿の image_key / thumb_key に
+  // 一致する場合だけ配信する。下書き・削除済み・どの投稿にも紐づかないキーは
+  // URLが知られていても 404 にする。
+  const owner = await env.DB.prepare(
+    `SELECT id FROM posts
+      WHERE (image_key = ? OR thumb_key = ?) AND is_published = 1
+      LIMIT 1`
+  ).bind(key, key).first();
+  if (!owner) return notFound();
+  const obj = await env.BUCKET.get(key);
+  if (!obj) return notFound();
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set("Cache-Control", "public, max-age=86400");
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(obj.body, { headers });
+}
+
+/* ============================== いいねAPI ============================== */
+// POST /api/clap  body: { postId: number, count: number(1..CLAP_BATCH_MAX) }
+// 応答: { ok, total, yourCount, capped }
+async function handleClap(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: "bad_json" }, 400);
+  }
+  const postId = Number(body && body.postId);
+  const batchMax = getClapBatchMax(env);
+  const cap = getClapCap(env);
+  let count = Number(body && body.count);
+  if (!Number.isInteger(postId) || postId <= 0 ||
+      !Number.isInteger(count) || count < 1 || count > batchMax) {
+    return jsonResponse({ ok: false, error: "bad_input" }, 400);
+  }
+
+  // 公開投稿か確認
+  const post = await env.DB.prepare(
+    "SELECT id FROM posts WHERE id = ? AND is_published = 1"
+  ).bind(postId).first();
+  if (!post) return jsonResponse({ ok: false, error: "not_found" }, 404);
+
+  // 訪問者ID（無ければ発行）
+  const cookies = parseCookies(request);
+  let visitorId = cookies[VISITOR_COOKIE];
+  const isNewVisitor = !visitorId;
+  if (isNewVisitor) visitorId = randomId();
+
+  // 簡易レート制限（補助。DESIGN.md §6）
+  if (isRateLimited(visitorId)) {
+    return jsonResponse({ ok: false, error: "rate_limited" }, 429);
+  }
+
+  // 現在の訪問者累計を見て、上限を超える分は切り捨てる
+  const mine = await env.DB.prepare(
+    "SELECT count FROM visitor_claps WHERE visitor_id = ? AND post_id = ?"
+  ).bind(visitorId, postId).first();
+  const already = mine ? mine.count : 0;
+  const room = Math.max(0, cap - already);
+  const applied = Math.min(count, room);
+  const capped = applied < count;
+  const now = new Date().toISOString();
+
+  if (applied > 0) {
+    // 書き込みは最大2回に抑える（総数＋訪問者別）
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO claps (post_id, total) VALUES (?, ?)
+           ON CONFLICT(post_id) DO UPDATE SET total = total + excluded.total`
+      ).bind(postId, applied),
+      env.DB.prepare(
+        `INSERT INTO visitor_claps (visitor_id, post_id, count, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(visitor_id, post_id)
+           DO UPDATE SET count = count + excluded.count, updated_at = excluded.updated_at`
+      ).bind(visitorId, postId, applied, now),
+    ]);
+  }
+
+  const row = await env.DB.prepare(
+    "SELECT total FROM claps WHERE post_id = ?"
+  ).bind(postId).first();
+
+  const res = jsonResponse({
+    ok: true,
+    total: row ? row.total : applied,
+    yourCount: already + applied,
+    capped,
+  });
+  if (isNewVisitor) {
+    res.headers.append("Set-Cookie",
+      `${VISITOR_COOKIE}=${visitorId}; Path=/; Max-Age=${60 * 60 * 24 * 365}; SameSite=Lax`);
+  }
+  return res;
+}
+
+function isRateLimited(visitorId) {
+  const now = Date.now();
+  const rec = clapRateWindow.get(visitorId);
+  if (!rec || rec.resetAt <= now) {
+    clapRateWindow.set(visitorId, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  rec.count += 1;
+  return rec.count > CLAP_RATE_MAX_PER_MIN;
+}
+
+/* ============================== 管理ページ ============================== */
+
+async function handleAdmin(request, env, subPath) {
+  // ADMIN_PATH 未設定なら管理ページは無効（二重の安全弁。ルーティング側でも弾く）
+  if (!getAdminPath(env)) return notFound();
+  // ログイン済みか
+  const authed = await isAdminAuthed(request, env);
+
+  if (subPath === "/login" && request.method === "POST") {
+    return await handleAdminLogin(request, env);
+  }
+  if (subPath === "/logout" && request.method === "POST") {
+    const res = new Response(null, { status: 303, headers: { Location: "/" } });
+    res.headers.append("Set-Cookie", `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`);
+    return res;
+  }
+
+  if (!authed) {
+    // 未ログインではフォームを一切出さない（パスを知っていても同じ）
+    return htmlResponse(renderAdminLogin());
+  }
+
+  if (subPath === "/" && request.method === "GET") {
+    const { results } = await env.DB.prepare(
+      "SELECT id, title, is_published, created_at FROM posts ORDER BY created_at DESC LIMIT 100"
+    ).all();
+    return htmlResponse(renderAdminHome(results || []));
+  }
+
+  if (subPath === "/posts" && request.method === "POST") {
+    return await handleAdminCreatePost(request, env);
+  }
+
+  const delMatch = subPath.match(/^\/posts\/(\d+)\/delete$/);
+  if (delMatch && request.method === "POST") {
+    // TODO: 削除の前に確認画面（GETで確認ページ→POSTで実行）の二段構えにする。
+    //       現骨組みは管理ページ側で confirm を出し、ここでは本人のPOSTのみ受け付ける。
+    const id = Number(delMatch[1]);
+    const post = await env.DB.prepare(
+      "SELECT image_key, thumb_key FROM posts WHERE id = ?"
+    ).bind(id).first();
+    if (post) {
+      if (post.image_key) await env.BUCKET.delete(post.image_key);
+      if (post.thumb_key) await env.BUCKET.delete(post.thumb_key);
+      await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
+      // claps / visitor_claps は FK の ON DELETE CASCADE で消える想定
+      // TODO: D1で外部キー制約が有効か（PRAGMA foreign_keys）デプロイ時に確認する。
+    }
+    return new Response(null, { status: 303, headers: { Location: "/" + getAdminPath(env) + "/" } });
+  }
+
+  return notFound();
+}
+
+function getClientIp(request) {
+  // Cloudflareが付与する接続元IP。取れない環境（ローカル等）では固定文字列に寄せる
+  return request.headers.get("cf-connecting-ip") || "unknown";
+}
+
+async function countRecentLoginFailures(env, source) {
+  const since = new Date(Date.now() - LOGIN_FAIL_WINDOW_SEC * 1000).toISOString();
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM login_attempts WHERE source = ? AND attempted_at >= ?"
+  ).bind(source, since).first();
+  return row ? row.n : 0;
+}
+
+async function handleAdminLogin(request, env) {
+  const source = getClientIp(request);
+
+  // 総当たり対策（SECURITY-NOTES 13）: 窓内の失敗が上限に達していたら、
+  // 正しいパスワードでも受け付けず、照合自体を行わない（一時ロック）。
+  if (await countRecentLoginFailures(env, source) >= LOGIN_FAIL_MAX) {
+    return htmlResponse(
+      renderAdminLogin("ログイン試行が続いたため、一時的に受け付けを止めています。しばらく待ってから再度お試しください"),
+      429
+    );
+  }
+
+  const form = await request.formData();
+  const password = String(form.get("password") || "");
+  // secret未設定なら管理ログインは無効（fail-closed）。パスワード照合は一切行わない。
+  // SESSION_SECRET が無いとセッション署名も作れないため、そちらも必須とする。
+  if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET) {
+    return htmlResponse(
+      renderAdminLogin("管理機能はまだ設定されていないため、ログインできません"),
+      503
+    );
+  }
+  // タイミング差を減らすため、比較は定数時間寄りの実装にする
+  const ok = await safeEqual(password, env.ADMIN_PASSWORD);
+  if (!ok) {
+    // 失敗を記録し、ついでに窓より古い記録（同一送信元分）を掃除して表を小さく保つ
+    const nowIso = new Date().toISOString();
+    const windowStart = new Date(Date.now() - LOGIN_FAIL_WINDOW_SEC * 1000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO login_attempts (source, attempted_at) VALUES (?, ?)"
+      ).bind(source, nowIso),
+      env.DB.prepare(
+        "DELETE FROM login_attempts WHERE source = ? AND attempted_at < ?"
+      ).bind(source, windowStart),
+    ]);
+    return htmlResponse(renderAdminLogin("パスワードが違います"), 401);
+  }
+  // 成功したら、その送信元の失敗記録はリセットする（本人の打ち間違いで締め出さない）
+  await env.DB.prepare(
+    "DELETE FROM login_attempts WHERE source = ?"
+  ).bind(source).run();
+  const token = await makeSessionToken(env);
+  const res = new Response(null, {
+    status: 303,
+    headers: { Location: "/" + getAdminPath(env) + "/" },
+  });
+  res.headers.append("Set-Cookie",
+    `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_TTL_SEC}; HttpOnly; Secure; SameSite=Strict`);
+  return res;
+}
+
+async function handleAdminCreatePost(request, env) {
+  const form = await request.formData();
+  const title = String(form.get("title") || "").slice(0, 60);
+  const comment = String(form.get("comment") || "").slice(0, 200);
+  const isPublished = form.get("draft") ? 0 : 1;
+  const file = form.get("image");
+
+  // 入力検証（SECURITY-NOTES 15）: 種類とサイズをサーバー側で必ず確認する
+  if (!file || typeof file === "string") {
+    return htmlResponse(renderAdminHome([], "画像が選ばれていません"), 400);
+  }
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    return htmlResponse(renderAdminHome([], "使える画像は JPEG / PNG / WebP だけです"), 400);
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return htmlResponse(renderAdminHome([], "画像は5MBまでです"), 400);
+  }
+
+  const now = new Date().toISOString();
+  // 先に posts 行を作ってIDを確定し、そのIDでR2キーを決める
+  const inserted = await env.DB.prepare(
+    `INSERT INTO posts (title, comment, image_key, thumb_key, is_published, created_at, updated_at)
+     VALUES (?, ?, '', '', ?, ?, ?)`
+  ).bind(title, comment, isPublished, now, now).run();
+  const postId = inserted.meta.last_row_id;
+
+  const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const mainKey = `posts/${postId}/main.${ext}`;
+  // TODO(thumb): サムネイル生成方式の確定（DESIGN.md §10）。
+  //   第一候補: 管理ページのブラウザ側JSで webp サムネイルを作り、別フィールドで一緒に送る。
+  //   その場合ここで thumb ファイルを受け取り thumbKey に保存する。
+  //   骨組みでは当面サムネイルなし（thumb_key = main_key で代用し、一覧も原画を表示）。
+  const thumbKey = mainKey;
+
+  // TODO(image-format): 原画のwebp化もブラウザ側で行う想定。サーバー側変換はCPU枠を使うため行わない。
+  await env.BUCKET.put(mainKey, file.stream(), {
+    httpMetadata: { contentType: file.type },
+  });
+  await env.DB.prepare(
+    "UPDATE posts SET image_key = ?, thumb_key = ? WHERE id = ?"
+  ).bind(mainKey, thumbKey, postId).run();
+
+  return new Response(null, { status: 303, headers: { Location: "/" + getAdminPath(env) + "/" } });
+}
+
+/* ============================== 認証まわり ============================== */
+
+async function makeSessionToken(env) {
+  // 呼び出しは handleAdminLogin の secret 設定チェック通過後のみ。
+  // SESSION_SECRET 未設定で呼ばれたら空鍵で署名せず例外にする（呼び出し側で500表示）。
+  if (!env.SESSION_SECRET) throw new Error("SESSION_SECRET not configured");
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
+  const payload = `admin.${exp}`;
+  const sig = await hmacHex(env.SESSION_SECRET, payload);
+  return `${payload}.${sig}`;
+}
+
+async function isAdminAuthed(request, env) {
+  const token = parseCookies(request)[SESSION_COOKIE];
+  if (!token || !env.SESSION_SECRET) return false;
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "admin") return false;
+  const exp = Number(parts[1]);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const expected = await hmacHex(env.SESSION_SECRET, `admin.${parts[1]}`);
+  return await safeEqual(parts[2], expected);
+}
+
+async function hmacHex(secret, message) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function safeEqual(a, b) {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  if (ea.length !== eb.length) {
+    // 長さが違う場合もダミー比較をしてタイミング差を抑える（簡易）
+    let diff = 1;
+    for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ (eb[i % Math.max(eb.length, 1)] || 0);
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ eb[i];
+  return diff === 0;
+}
+
+/* ============================== 描画（HTML） ============================== */
+// TODO(design): 本番では試作版の世界観（夜・月・星・黒猫・緑髪ひさめのトップ絵）を
+//               画像アセットとして差し込む。骨組みはCSSグラデーション＋SVGの月で仮置き。
+// TODO(content): 自己紹介文・好きなもの棚・note/ThreadsのURLは確定後に定数へ記入する。
+
+const SITE_NAME = "ひさめの小部屋";
+const PROFILE_TEXT = "REALITYのアバターコーデ置き場。気が向いた時にちょこっと更新します。";
+const NOTE_URL = "";    // TODO: noteメンバーシップのURL
+const THREADS_URL = ""; // TODO: ThreadsのURL
+
+function pageShell(title, bodyHtml) {
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<meta property="og:title" content="${escapeHtml(title)}">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="stars" aria-hidden="true"></div>
+<header class="hero">
+  <div class="moon" aria-hidden="true"></div>
+  <h1><a href="/">${SITE_NAME}</a></h1>
+  <p class="profile">${escapeHtml(PROFILE_TEXT)}</p>
+</header>
+<main>${bodyHtml}</main>
+<footer>
+  ${NOTE_URL ? `<a href="${escapeHtml(NOTE_URL)}">note</a>` : ""}
+  ${THREADS_URL ? `<a href="${escapeHtml(THREADS_URL)}">Threads</a>` : ""}
+  <p class="foot-note">${SITE_NAME}</p>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>`;
+}
+
+function clapButtonHtml(post) {
+  return `<div class="clap" data-clap-root data-post-id="${post.id}">
+    <button type="button" class="clap-btn" data-clap-btn aria-label="応援する">♥</button>
+    <span class="clap-count" data-clap-count>${post.claps ?? 0}</span>
+    <span class="clap-thanks" data-clap-thanks hidden>たくさんありがとう！</span>
+  </div>`;
+}
+
+function renderHome(posts) {
+  const cards = posts.map((p) => `
+    <article class="card">
+      <a href="/post/${p.id}">
+        <img src="/img/${escapeHtml(p.thumb_key)}" alt="${escapeHtml(p.title || "コーデ")}" loading="lazy">
+      </a>
+      <h2>${escapeHtml(p.title || "（タイトルなし）")}</h2>
+      <p class="comment">${escapeHtml(p.comment)}</p>
+      ${clapButtonHtml(p)}
+    </article>`).join("");
+  return pageShell(SITE_NAME, `
+    <section class="grid">${cards || "<p>まだ投稿がありません。</p>"}</section>`);
+}
+
+function renderPostDetail(p) {
+  return pageShell(`${p.title || "コーデ"}｜${SITE_NAME}`, `
+    <article class="detail">
+      <img src="/img/${escapeHtml(p.image_key)}" alt="${escapeHtml(p.title || "コーデ")}">
+      <h2>${escapeHtml(p.title || "（タイトルなし）")}</h2>
+      <p class="comment">${escapeHtml(p.comment)}</p>
+      <p class="date">${escapeHtml(String(p.created_at).slice(0, 10))}</p>
+      ${clapButtonHtml(p)}
+      <p><a href="/">← 一覧へもどる</a></p>
+    </article>`);
+}
+
+function renderAdminLogin(error = "") {
+  return pageShell("管理ログイン", `
+    <section class="admin">
+      <h2>管理ログイン</h2>
+      ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
+      <form method="POST" action="">
+        <!-- action は現在の管理パス配下の /login を指すよう、デプロイ時に相対指定を確認する -->
+        <label>パスワード <input type="password" name="password" required autocomplete="current-password"></label>
+        <button type="submit" formaction="./login">ログイン</button>
+      </form>
+    </section>`);
+}
+
+function renderAdminHome(posts, message = "") {
+  const rows = posts.map((p) =>
+    `<li>#${p.id} ${escapeHtml(p.title || "（タイトルなし）")} ${p.is_published ? "（公開）" : "（下書き）"}
+       <form method="POST" action="./posts/${p.id}/delete" onsubmit="return confirm('この投稿を削除しますか？画像も消えます。')">
+         <button type="submit">削除</button>
+       </form></li>`).join("");
+  return pageShell("管理ページ", `
+    <section class="admin">
+      <h2>新しいコーデを投稿</h2>
+      ${message ? `<p class="error">${escapeHtml(message)}</p>` : ""}
+      <form method="POST" action="./posts" enctype="multipart/form-data">
+        <label>画像 <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required></label>
+        <label>タイトル <input type="text" name="title" maxlength="60"></label>
+        <label>一言 <textarea name="comment" maxlength="200" rows="3"></textarea></label>
+        <label><input type="checkbox" name="draft" value="1"> 下書きにする</label>
+        <button type="submit">投稿する</button>
+      </form>
+      <h2>投稿一覧</h2>
+      <ul>${rows}</ul>
+      <form method="POST" action="./logout"><button type="submit">ログアウト</button></form>
+    </section>`);
+}
+
+/* ============================== 小物 ============================== */
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function parseCookies(request) {
+  const header = request.headers.get("Cookie") || "";
+  const out = {};
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0) out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+function randomId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function htmlResponse(html, status = 200) {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+function jsonResponse(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
+function notFound() {
+  return new Response("Not Found", { status: 404 });
+}
