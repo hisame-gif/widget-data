@@ -1,6 +1,6 @@
 {
   "alert": "",
-  "dateLabel": "12/2（水）",
+  "dateLabel": "12/3（木）",
   "dayType": "お休みの日",
   "schedule": [
     {
@@ -14,7 +14,7 @@
   ],
   "shift": "",
   "trains": null,
-  "updated": "2026-12-02T04:51:00+09:00",
+  "updated": "2026-12-03T04:50:59+09:00",
   "usage": {
     "percent": 80,
     "resetLabel": "11/15 1:52 リセット",
